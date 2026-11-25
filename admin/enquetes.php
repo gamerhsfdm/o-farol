@@ -184,7 +184,10 @@ if ($enquete_destaque && $pdo) {
 ?>
 
 <?= ui_page_header('Enquetes', 'Crie perguntas, defina regras de voto e acompanhe a participação da comunidade escolar.',
-    '<button type="button" class="btn btn--primary" data-modal-open="modal-nova-enquete">' . ui_icon('plus') . ' Nova enquete avançada</button>') ?>
+    '<div class="row row--wrap" style="gap:8px">' .
+    '<button type="button" id="btn-gerar-enquete-ia" class="ed-btn-primary" onclick="abrirModalGerarEnquete()" style="height:36px;padding:0 14px;font-size:13px">' . ui_icon('chart', 'ic--sm') . '<span>Gerar enquete com IA</span></button>' .
+    '<button type="button" class="btn btn--primary" data-modal-open="modal-nova-enquete">' . ui_icon('plus') . ' Nova enquete avançada</button>' .
+    '</div>') ?>
 
 <?= ui_alerts($mensagem, $erro) ?>
 <?php if ($erro_carga !== ''): ?><?= ui_load_error($erro_carga) ?><?php endif; ?>
@@ -192,7 +195,10 @@ if ($enquete_destaque && $pdo) {
 <?php if (empty($enquetes_tabela)): ?>
   <div class="card">
     <?= ui_empty('chart', 'Nenhuma enquete cadastrada', 'Crie uma pergunta para ouvir a comunidade escolar na seção Voz do Aluno.',
-        '<button type="button" class="btn btn--primary" data-modal-open="modal-nova-enquete">' . ui_icon('plus') . ' Criar enquete</button>') ?>
+        '<div class="row row--wrap" style="gap:8px;justify-content:center">' .
+        '<button type="button" class="ed-btn-primary" onclick="abrirModalGerarEnquete()" style="height:36px;padding:0 14px;font-size:13px">' . ui_icon('chart', 'ic--sm') . '<span>Gerar enquete com IA</span></button>' .
+        '<button type="button" class="btn btn--primary" data-modal-open="modal-nova-enquete">' . ui_icon('plus') . ' Criar enquete</button>' .
+        '</div>') ?>
   </div>
 <?php else: ?>
   <div class="split split--wide">
@@ -327,12 +333,18 @@ if ($enquete_destaque && $pdo) {
       
       <!-- 1. Pergunta e Descrição -->
       <div class="field">
-        <label class="label" for="enq-pergunta">Pergunta da Enquete *</label>
+        <div class="label-ai-row">
+          <label class="label" for="enq-pergunta">Pergunta da Enquete *</label>
+          <button type="button" class="ai-chip-btn" onclick="abrirAssistenteIA('enquete_pergunta','enq-pergunta','Pergunta da enquete',document.getElementById('enq-pergunta').value)">Sugerir pergunta</button>
+        </div>
         <input type="text" id="enq-pergunta" name="pergunta" required placeholder="Ex: Qual tema você prefere para a Semana da Ciência e Inovação?" class="input" style="font-size:14px;font-weight:600">
       </div>
 
       <div class="field">
-        <label class="label" for="enq-descricao">Contexto ou Descrição Breve <small>(Opcional)</small></label>
+        <div class="label-ai-row">
+          <label class="label" for="enq-descricao">Contexto ou Descrição Breve <small>(Opcional)</small></label>
+          <button type="button" class="ai-chip-btn" onclick="abrirAssistenteIA('enquete_descricao','enq-descricao','Descrição da enquete',document.getElementById('enq-descricao').value)">Melhorar descrição</button>
+        </div>
         <textarea id="enq-descricao" name="descricao" rows="2" placeholder="Explique brevemente para os estudantes o propósito da votação..." class="textarea"></textarea>
       </div>
 
@@ -479,6 +491,316 @@ function removerOpcaoEnquete(btn) {
   btn.closest('.opcao-linha').remove();
   atualizarNumeracaoOpcoes();
 }
+</script>
+
+<!-- ============================================================ -->
+<!-- MODAL: NOVA ENQUETE (GERAÇÃO EDITORIAL)                      -->
+<!-- ============================================================ -->
+<div id="modal-gerar-enquete" class="modal" role="dialog" aria-modal="true" aria-labelledby="mge-titulo">
+  <div class="modal__panel ed-modal__panel">
+
+    <!-- Cabeçalho -->
+    <div class="ed-modal__head">
+      <div>
+        <h3 class="ed-modal__title" id="mge-titulo">Nova enquete</h3>
+        <p class="ed-modal__subtitle">Crie uma pergunta imparcial e opções de resposta prontas para votação.</p>
+      </div>
+      <button type="button" class="icon-btn icon-btn--sm ed-modal__close" data-modal-close aria-label="Fechar">
+        <?= ui_icon('x') ?>
+      </button>
+    </div>
+
+    <!-- Corpo com scroll -->
+    <div class="ed-modal__scroll">
+
+      <!-- Configuração -->
+      <div id="mge-config-painel" class="ed-modal__body">
+        <div class="ed-modal__stack">
+
+          <div>
+            <label class="ed-modal__label" for="mge-assunto">Tema ou assunto da enquete<span class="ed-modal__req" aria-hidden="true">*</span></label>
+            <textarea id="mge-assunto" class="ed-modal__textarea" rows="2"
+              placeholder="Sobre o que você quer ouvir os estudantes? Ex: tema da Semana Cultural ou melhorias no recreio…"></textarea>
+          </div>
+
+          <div>
+            <label class="ed-modal__label" for="mge-info">Informações adicionais <span style="font-weight:400;color:#64748b">(opcional)</span></label>
+            <textarea id="mge-info" class="ed-modal__textarea" rows="2"
+              placeholder="Critérios, áreas que devem aparecer nas opções ou restrições…"></textarea>
+          </div>
+
+          <div class="ed-modal__grid">
+            <div>
+              <label class="ed-modal__grid-label" for="mge-categoria">Categoria</label>
+              <select id="mge-categoria" class="ed-modal__select">
+                <option value="Geral">Geral / Opinião</option>
+                <option value="Cultura &amp; Eventos">Cultura &amp; Eventos</option>
+                <option value="Estrutura Escolar">Estrutura Escolar &amp; Espaços</option>
+                <option value="Refeitório &amp; Cardápio">Refeitório &amp; Alimentação</option>
+                <option value="Jogos &amp; Esportes">Jogos &amp; Esportes Interclasses</option>
+                <option value="Biblioteca &amp; Leituras">Biblioteca &amp; Leituras</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="ed-modal__grid-label" for="mge-qtd">Quantidade de opções</label>
+              <select id="mge-qtd" class="ed-modal__select">
+                <option value="3">3 opções</option>
+                <option value="4" selected>4 opções</option>
+                <option value="5">5 opções</option>
+                <option value="6">6 opções</option>
+              </select>
+            </div>
+
+            <div style="grid-column:1/-1">
+              <label class="ed-modal__grid-label" for="mge-estilo">Estilo editorial</label>
+              <select id="mge-estilo" class="ed-modal__select">
+                <option value="popular" selected>Popular e acessível (ideal para estudantes)</option>
+                <option value="jornalistico">Jornalístico e profissional</option>
+                <option value="criativo">Criativo e impactante</option>
+                <option value="informativo">Informativo e objetivo</option>
+                <option value="formal">Formal e institucional</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="ed-modal__note">
+            <?= ui_icon('info', 'ic--sm') ?>
+            <span>Revise a pergunta e as opções antes de publicar a enquete no portal.</span>
+          </div>
+
+        </div>
+
+        <div class="ed-modal__foot">
+          <button type="button" class="btn" data-modal-close>Cancelar</button>
+          <button type="button" class="ed-btn-primary" onclick="gerarEnqueteCompleta()">
+            <?= ui_icon('chart', 'ic--sm') ?>
+            <span>Gerar enquete</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Carregando -->
+      <div id="mge-loading" class="ed-modal__state" style="display:none">
+        <div class="ed-modal__spinner" aria-hidden="true"></div>
+        <div style="font-size:15px;font-weight:600;color:#0f172a;margin-bottom:6px">Elaborando enquete<span class="ai-loading__dots"></span></div>
+        <div style="font-size:13px;color:#64748b">Estruturando pergunta imparcial, contexto breve e opções equilibradas.</div>
+      </div>
+
+      <!-- Resultado -->
+      <div id="mge-resultado" class="ed-modal__body" style="display:none">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px">
+          <div style="display:flex;align-items:center;gap:8px;color:#0f172a">
+            <span style="color:#15803d;display:inline-flex"><?= ui_icon('check-c', 'ic--sm') ?></span>
+            <strong style="font-size:14.5px">Enquete pronta para revisão</strong>
+          </div>
+          <span style="font-size:12px;color:#64748b">Defina prazo e regras ao aplicar</span>
+        </div>
+
+        <div class="ed-preview">
+          <div class="ed-preview__row ed-preview__row--muted">
+            <span id="mge-preview-cat" class="badge badge--brand badge--sm"></span>
+          </div>
+          <div class="ed-preview__row">
+            <div class="ed-preview__meta">Pergunta</div>
+            <div id="mge-preview-pergunta" style="font-size:16px;font-weight:700;color:#0f172a;line-height:1.4"></div>
+          </div>
+          <div class="ed-preview__row">
+            <div class="ed-preview__meta">Contexto breve</div>
+            <div id="mge-preview-desc" class="ed-preview__subtitulo"></div>
+          </div>
+          <div class="ed-preview__row">
+            <div class="ed-preview__meta" style="margin-bottom:8px">Opções de resposta</div>
+            <div id="mge-preview-opcoes" class="stack stack--sm"></div>
+          </div>
+        </div>
+
+        <div class="ed-modal__foot ed-modal__foot--between">
+          <button type="button" class="btn btn--sm" onclick="gerarEnqueteCompleta()">
+            <?= ui_icon('restore', 'ic--sm') ?> Gerar novamente
+          </button>
+          <div class="ed-modal__foot-actions">
+            <button type="button" class="btn" onclick="mge_mostrar('config')">Ajustar tema</button>
+            <button type="button" class="ed-btn-primary" onclick="mge_aplicarNoFormulario()">
+              <?= ui_icon('check', 'ic--sm') ?>
+              <span>Usar no formulário</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Erro -->
+      <div id="mge-erro" class="ed-modal__state" style="display:none">
+        <div style="color:#b91c1c;margin-bottom:10px"><?= ui_icon('alert', 'ic--lg') ?></div>
+        <div style="font-size:15px;font-weight:700;color:#b91c1c;margin-bottom:6px">Não foi possível gerar a enquete</div>
+        <div id="mge-erro-msg" style="font-size:13px;color:#64748b;margin-bottom:18px;line-height:1.55;max-width:400px;margin-inline:auto"></div>
+        <button type="button" class="btn" onclick="mge_mostrar('config')">Voltar e tentar novamente</button>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var enqueteGerada = null;
+
+  window.abrirModalGerarEnquete = function () {
+    mge_mostrar('config');
+    if (window.farolModal) window.farolModal.open('modal-gerar-enquete');
+    setTimeout(function () {
+      var el = document.getElementById('mge-assunto');
+      if (el) el.focus();
+    }, 60);
+  };
+
+  window.mge_mostrar = function (estado) {
+    ['mge-config-painel', 'mge-loading', 'mge-resultado', 'mge-erro'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.style.display = 'none';
+    });
+    var alvo = {
+      config: 'mge-config-painel',
+      loading: 'mge-loading',
+      resultado: 'mge-resultado',
+      erro: 'mge-erro'
+    }[estado];
+    var a = document.getElementById(alvo);
+    if (a) a.style.display = '';
+  };
+
+  window.gerarEnqueteCompleta = function () {
+    var assunto = (document.getElementById('mge-assunto') || {}).value || '';
+    var info    = (document.getElementById('mge-info') || {}).value || '';
+    var cat     = (document.getElementById('mge-categoria') || {}).value || 'Geral';
+    var qtd     = parseInt((document.getElementById('mge-qtd') || {}).value || '4', 10);
+    var estilo  = (document.getElementById('mge-estilo') || {}).value || 'popular';
+
+    if (!assunto.trim()) {
+      var el = document.getElementById('mge-assunto');
+      if (el) { el.focus(); el.style.border = '2px solid #ef4444'; setTimeout(function () { el.style.border = ''; }, 2500); }
+      if (window.farolToast) window.farolToast('⚠️ Informe o tema ou assunto da enquete.');
+      return;
+    }
+
+    mge_mostrar('loading');
+
+    fetch((window.FAROL_BASE_URL || '') + '/admin/api-ai-assistant.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        csrf_token: window.FAROL_CSRF || '',
+        tipo_conteudo: 'enquete_completa',
+        modo: 'gerar',
+        estilo: estilo,
+        assunto: assunto.trim(),
+        informacoes: info.trim(),
+        categoria_tag: cat,
+        qtd_opcoes: qtd,
+        nome_jornal: 'O Farol',
+        publico_alvo: 'estudantes e comunidade escolar'
+      })
+    })
+    .then(function (r) { return r.json(); })
+    .then(function (data) {
+      if (data.erro) {
+        mge_erro(data.erro + (data.ajuda ? ' ' + data.ajuda : ''));
+        return;
+      }
+      var s = data.sugestoes && data.sugestoes[0];
+      if (!s || !s.dados || !s.dados.pergunta) {
+        mge_erro('A IA não retornou uma estrutura de enquete válida. Tente novamente.');
+        return;
+      }
+      enqueteGerada = s.dados;
+      mge_renderPreview(enqueteGerada);
+      mge_mostrar('resultado');
+    })
+    .catch(function () {
+      mge_erro('Erro de conexão. Verifique sua internet e tente novamente.');
+    });
+  };
+
+  function mge_erro(msg) {
+    var el = document.getElementById('mge-erro-msg');
+    if (el) el.textContent = msg;
+    mge_mostrar('erro');
+  }
+
+  function mge_renderPreview(d) {
+    var catEl = document.getElementById('mge-preview-cat');
+    var pergEl = document.getElementById('mge-preview-pergunta');
+    var descEl = document.getElementById('mge-preview-desc');
+    var opEl = document.getElementById('mge-preview-opcoes');
+
+    if (catEl) catEl.textContent = d.categoria_tag || 'Geral';
+    if (pergEl) pergEl.textContent = d.pergunta || '';
+    if (descEl) descEl.textContent = d.descricao || '—';
+
+    if (opEl) {
+      var palette = ['#0f5368', '#a51f2a', '#15803d', '#ca8a04', '#475569', '#7c3aed'];
+      opEl.innerHTML = (d.opcoes || []).map(function (op, idx) {
+        var cor = palette[idx % palette.length];
+        return '<div style="display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--surface-2,#f9fafb);border:1px solid var(--line,#e5e7eb);border-radius:var(--r-sm,6px)">' +
+               '<span style="width:10px;height:10px;border-radius:50%;background:' + cor + ';flex-shrink:0"></span>' +
+               '<span style="font-size:13.5px;font-weight:500;color:#111">' + esc(op) + '</span>' +
+               '</div>';
+      }).join('');
+    }
+  }
+
+  window.mge_aplicarNoFormulario = function () {
+    if (!enqueteGerada) return;
+    var d = enqueteGerada;
+
+    var inpPerg = document.getElementById('enq-pergunta');
+    var inpDesc = document.getElementById('enq-descricao');
+    var selCat  = document.getElementById('enq-cat-tag');
+    var container = document.getElementById('container-opcoes-dinamicas');
+
+    if (inpPerg) inpPerg.value = d.pergunta || '';
+    if (inpDesc) inpDesc.value = d.descricao || '';
+    if (selCat && d.categoria_tag) {
+      for (var i = 0; i < selCat.options.length; i++) {
+        if (selCat.options[i].value === d.categoria_tag) {
+          selCat.selectedIndex = i;
+          break;
+        }
+      }
+    }
+
+    if (container && Array.isArray(d.opcoes) && d.opcoes.length >= 2) {
+      var palette = ['#0f5368', '#a51f2a', '#15803d', '#ca8a04', '#475569', '#7c3aed', '#0284c7'];
+      container.innerHTML = '';
+      d.opcoes.forEach(function (op, idx) {
+        var cor = palette[idx % palette.length];
+        var div = document.createElement('div');
+        div.className = 'opcao-linha row';
+        div.style.cssText = 'gap:8px;align-items:center';
+        div.innerHTML = '<span class="faint text-sm" style="width:20px;text-align:center">' + (idx + 1) + '</span>' +
+                        '<input type="text" name="opcoes_texto[]" required value="' + escAttr(op) + '" class="input" style="flex:1">' +
+                        '<input type="color" name="opcoes_cor[]" value="' + cor + '" title="Cor da barra de progresso" style="width:36px;height:36px;padding:2px;border:1px solid var(--line);border-radius:var(--r-sm);cursor:pointer">' +
+                        '<button type="button" class="icon-btn icon-btn--sm icon-btn--danger" onclick="removerOpcaoEnquete(this)" title="Remover"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>';
+        container.appendChild(div);
+      });
+    }
+
+    if (window.farolModal) {
+      window.farolModal.close('modal-gerar-enquete');
+      setTimeout(function () {
+        window.farolModal.open('modal-nova-enquete');
+      }, 60);
+    }
+    if (window.farolToast) window.farolToast('✨ Enquete preenchida no formulário! Revise e publique quando estiver pronta.');
+  };
+
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function escAttr(s) {
+    return esc(s).replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+  }
+})();
 </script>
 
 <?php require_once __DIR__ . '/footer.php'; ?>

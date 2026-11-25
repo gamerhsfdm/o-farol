@@ -55,11 +55,31 @@ $cfg = get_site_settings();
       <div class="form-section__title">Identidade do portal e edição ativa</div>
       <div class="form-section__sub">Nome, subtítulo e a edição exibida no topo do site.</div>
       <div class="form-grid">
-        <div class="field"><label class="label" for="cfg-site_nome">Nome do jornal</label><input type="text" id="cfg-site_nome" name="site_nome" value="<?= e((string)($cfg['site_nome'])) ?>"  class="input"></div>
-        <div class="field"><label class="label" for="cfg-site_subtitulo">Subtítulo institucional</label><input type="text" id="cfg-site_subtitulo" name="site_subtitulo" value="<?= e((string)($cfg['site_subtitulo'])) ?>"  class="input"></div>
+        <div class="field">
+          <div class="label-ai-row">
+            <label class="label" for="cfg-site_nome">Nome do jornal</label>
+            <button type="button" class="ai-btn ai-btn--sm" onclick="abrirAssistenteIA('titulo','cfg-site_nome','Nome do jornal',document.getElementById('cfg-site_nome').value)"><span class="ai-btn__spark">✨</span> Sugerir com IA</button>
+          </div>
+          <input type="text" id="cfg-site_nome" name="site_nome" value="<?= e((string)($cfg['site_nome'])) ?>"  class="input">
+        </div>
+        <div class="field">
+          <div class="label-ai-row">
+            <label class="label" for="cfg-site_subtitulo">Subtítulo institucional</label>
+            <button type="button" class="ai-btn ai-btn--sm" onclick="abrirAssistenteIA('subtitulo','cfg-site_subtitulo','Subtítulo',document.getElementById('cfg-site_subtitulo').value)"><span class="ai-btn__spark">✨</span> Sugerir com IA</button>
+          </div>
+          <input type="text" id="cfg-site_subtitulo" name="site_subtitulo" value="<?= e((string)($cfg['site_subtitulo'])) ?>"  class="input">
+        </div>
         <div class="field"><label class="label" for="cfg-edicao_atual_numero">Número da edição atual</label><input type="text" id="cfg-edicao_atual_numero" name="edicao_atual_numero" value="<?= e((string)($cfg['edicao_atual_numero'])) ?>"  class="input"></div>
         <div class="field"><label class="label" for="cfg-edicao_atual_data">Data / mês da edição atual</label><input type="text" id="cfg-edicao_atual_data" name="edicao_atual_data" value="<?= e((string)($cfg['edicao_atual_data'])) ?>" placeholder="Ex: Junho de 2026" class="input"></div>
-        <div class="span-2"><div class="field"><label class="label" for="cfg-site_descricao">Descrição oficial (topo do rodapé)</label><textarea id="cfg-site_descricao" name="site_descricao" rows="2" class="textarea"><?= e((string)($cfg['site_descricao'])) ?></textarea></div></div>
+        <div class="span-2">
+          <div class="field">
+            <div class="label-ai-row">
+              <label class="label" for="cfg-site_descricao">Descrição oficial (topo do rodapé)</label>
+              <button type="button" class="ai-btn ai-btn--sm" onclick="abrirAssistenteIA('descricao','cfg-site_descricao','Descrição do jornal',document.getElementById('cfg-site_descricao').value)"><span class="ai-btn__spark">✨</span> Sugerir com IA</button>
+            </div>
+            <textarea id="cfg-site_descricao" name="site_descricao" rows="2" class="textarea"><?= e((string)($cfg['site_descricao'])) ?></textarea>
+          </div>
+        </div>
       </div>
     </div>
 

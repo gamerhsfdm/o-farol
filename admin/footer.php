@@ -3,6 +3,14 @@
 
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
+  <?php
+  // Modal do Assistente Editorial com IA (incluído globalmente)
+  if (function_exists('ui_icon') && file_exists(__DIR__ . '/includes/modal-ai-assistant.php')) {
+      require_once __DIR__ . '/includes/modal-ai-assistant.php';
+  }
+  ?>
+  <script src="<?= BASE_URL ?>/assets/js/ai-assistant.js" defer></script>
+
   <script>
   (function () {
     'use strict';

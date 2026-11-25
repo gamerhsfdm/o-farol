@@ -97,6 +97,9 @@ $crumb = isset($admin_breadcrumb) ? (string)$admin_breadcrumb : (string)($admin_
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/main.css">
   <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/admin-fiel.css">
+  <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/ai-assistant.css">
+  <meta name="csrf-token" content="<?= csrf_token() ?>">
+  <script>window.FAROL_BASE_URL='<?= BASE_URL ?>';window.FAROL_CSRF='<?= csrf_token() ?>';</script>
 </head>
 <body class="admin">
 

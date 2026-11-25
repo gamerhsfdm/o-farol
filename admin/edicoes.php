@@ -126,7 +126,10 @@ if ($pdo) {
       </div>
 
       <div class="field">
-        <label class="label" for="ed-titulo">Título Editorial da Edição *</label>
+        <div class="label-ai-row">
+          <label class="label" for="ed-titulo">Título Editorial da Edição *</label>
+          <button type="button" class="ai-btn ai-btn--sm" onclick="abrirAssistenteIA('manchete','ed-titulo','Título da edição',document.getElementById('ed-titulo').value)"><span class="ai-btn__spark">✨</span> Sugerir com IA</button>
+        </div>
         <input type="text" id="ed-titulo" name="titulo" required placeholder="Ex: Juventude, Clima e Futuro" class="input">
       </div>
 
@@ -141,7 +144,10 @@ if ($pdo) {
       </div>
 
       <div class="field">
-        <label class="label" for="ed-desc">Descrição</label>
+        <div class="label-ai-row">
+          <label class="label" for="ed-desc">Descrição</label>
+          <button type="button" class="ai-btn ai-btn--sm" onclick="abrirAssistenteIA('descricao','ed-desc','Descrição da edição',document.getElementById('ed-desc').value)"><span class="ai-btn__spark">✨</span> Sugerir com IA</button>
+        </div>
         <textarea id="ed-desc" name="descricao" rows="2" placeholder="Resumo dos principais tópicos da edição..." class="textarea"></textarea>
       </div>
     </div>

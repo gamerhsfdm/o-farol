@@ -252,7 +252,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
     <div class="row row--wrap">
       <a href="<?= BASE_URL ?>/admin/noticias.php" class="btn btn--ghost btn--sm"><?= ui_icon('arrow-l', 'ic--sm') ?> Notícias</a>
       <?= str_replace('<span ', '<span data-dirty-flag ', $id > 0 ? ui_news_status((string)($noticia['status'] ?? 'rascunho')) : ui_badge('Nova reportagem', 'brand')) ?>
-      
+
       <!-- Seletor de Modo de Exibição -->
       <div class="preview-view-tabs" role="group" aria-label="Modo de Exibição">
         <button type="button" class="preview-tab-btn is-active" id="btn-mode-edit" onclick="setEditorMode('edit')">Editar</button>
@@ -302,10 +302,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
 
     <!-- Folha de redação -->
     <div class="paper">
-      <div class="paper__eyebrow" id="eyebrow-categoria"><?= e(mb_strtoupper((string)$noticia['categoria_nome'])) ?></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px">
+        <div class="paper__eyebrow" id="eyebrow-categoria" style="margin-bottom:0"><?= e(mb_strtoupper((string)$noticia['categoria_nome'])) ?></div>
+        <button type="button" id="btn-gerar-reportagem-ia" class="ed-btn-primary" onclick="abrirModalGerarReportagem()" style="height:34px;padding:0 14px;font-size:12.5px">
+          <?= ui_icon('pen', 'ic--sm') ?>
+          <span>Gerar reportagem com IA</span>
+        </button>
+      </div>
 
+      <!-- Título e sugestões inline -->
       <textarea name="titulo" rows="1" placeholder="Título da reportagem" required data-autogrow class="paper__title" aria-label="Título"><?= e($noticia['titulo']) ?></textarea>
+      <div class="ai-inline-actions">
+        <button type="button" class="ai-chip-btn" onclick="sugerirInline('titulo', 'melhorar', this)">✨ Melhorar título</button>
+        <button type="button" class="ai-chip-btn" onclick="sugerirInline('titulo', 'alternativas', this)">💡 Sugerir títulos</button>
+      </div>
+      <div id="ai-inline-titulo" class="ai-inline-box" style="display:none"></div>
+
+      <!-- Subtítulo e sugestões inline -->
       <textarea name="subtitulo" rows="1" placeholder="Subtítulo ou resumo da reportagem" data-autogrow class="paper__sub" aria-label="Subtítulo"><?= e($noticia['subtitulo']) ?></textarea>
+      <div class="ai-inline-actions">
+        <button type="button" class="ai-chip-btn" onclick="sugerirInline('subtitulo', 'melhorar', this)">✨ Ajustar subtítulo</button>
+        <button type="button" class="ai-chip-btn" onclick="sugerirInline('subtitulo', 'alternativas', this)">💡 Sugerir subtítulos</button>
+      </div>
+      <div id="ai-inline-subtitulo" class="ai-inline-box" style="display:none"></div>
 
       <div class="paper__byline">
         <span class="avatar avatar--sm avatar--soft" id="byline-avatar"><?= e(ui_initials($noticia['autor_nome'] ?: '·')) ?></span>
@@ -332,7 +351,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
         <span class="rte__sep"></span>
         <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('undo')" title="Desfazer (Ctrl+Z)" aria-label="Desfazer"><?= ui_icon('arrow-l', 'ic--sm') ?></button>
         <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('redo')" title="Refazer (Ctrl+Y / Ctrl+Shift+Z)" aria-label="Refazer"><?= ui_icon('arrow-r', 'ic--sm') ?></button>
+        <span class="rte__sep"></span>
+        <button type="button" class="ai-chip-btn" onclick="sugerirInline('corpo', 'gramatica', this)" title="Corrigir ortografia e gramática do texto">✨ Corrigir texto</button>
+        <button type="button" class="ai-chip-btn" onclick="sugerirInline('corpo', 'melhorar', this)" title="Aprimorar clareza e escrita do texto">✨ Aprimorar escrita</button>
       </div>
+      <div id="ai-inline-corpo" class="ai-inline-box" style="display:none"></div>
 
       <!-- Área do Editor Visual (contenteditable) + Sincronização com o textarea oculto/HTML -->
       <div class="wysiwyg-wrapper">
@@ -1355,6 +1378,513 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
   form.addEventListener('submit', function () {
     syncWysiwygToTextarea();
   });
+})();
+</script>
+
+<!-- ============================================================ -->
+<!-- MODAL: NOVA REPORTAGEM (GERAÇÃO EDITORIAL)                   -->
+<!-- ============================================================ -->
+<div id="modal-gerar-reportagem" class="modal" role="dialog" aria-modal="true" aria-labelledby="mgr-titulo">
+  <div class="modal__panel ed-modal__panel">
+
+    <!-- Cabeçalho -->
+    <div class="ed-modal__head">
+      <div>
+        <h3 class="ed-modal__title" id="mgr-titulo">Nova reportagem</h3>
+        <p class="ed-modal__subtitle">Transforme suas informações em uma matéria pronta para edição.</p>
+      </div>
+      <button type="button" class="icon-btn icon-btn--sm ed-modal__close" data-modal-close aria-label="Fechar">
+        <?= ui_icon('x') ?>
+      </button>
+    </div>
+
+    <!-- Corpo com scroll -->
+    <div class="ed-modal__scroll">
+
+      <!-- Bloco de configuração -->
+      <div id="mgr-config-painel" class="ed-modal__body">
+        <div class="ed-modal__stack">
+
+          <!-- 1. Assunto da reportagem -->
+          <div>
+            <label class="ed-modal__label" for="mgr-pauta">Assunto ou pauta<span class="ed-modal__req" aria-hidden="true">*</span></label>
+            <textarea id="mgr-pauta" class="ed-modal__textarea" rows="2"
+              placeholder="Sobre o que será a reportagem? Descreva o acontecimento, a pauta ou a história…"></textarea>
+          </div>
+
+          <!-- 2. Informações para a matéria -->
+          <div>
+            <label class="ed-modal__label" for="mgr-fatos">Informações e fontes<span class="ed-modal__req" aria-hidden="true">*</span></label>
+            <textarea id="mgr-fatos" class="ed-modal__textarea" rows="4"
+              placeholder="Nomes dos envolvidos, datas, locais, números, declarações ou contexto apurado…"></textarea>
+          </div>
+
+          <!-- 3. Configurações editoriais -->
+          <div class="ed-modal__grid">
+            <div>
+              <label class="ed-modal__grid-label" for="mgr-estilo">Estilo editorial</label>
+              <select id="mgr-estilo" class="ed-modal__select">
+                <option value="jornalistico" selected>Jornalístico e profissional</option>
+                <option value="informativo">Informativo e objetivo</option>
+                <option value="criativo">Criativo e impactante</option>
+                <option value="investigativo">Investigativo</option>
+                <option value="popular">Popular e acessível</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="ed-modal__grid-label" for="mgr-tamanho">Extensão da matéria</label>
+              <select id="mgr-tamanho" class="ed-modal__select">
+                <option value="curta">Curta (200–350 palavras)</option>
+                <option value="media" selected>Média (400–600 palavras)</option>
+                <option value="longa">Longa (700–1000 palavras)</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="ed-modal__grid-label" for="mgr-categoria">Categoria</label>
+              <select id="mgr-categoria" class="ed-modal__select">
+                <?php foreach ($lista_categorias as $cat): ?>
+                  <option value="<?= e($cat['nome']) ?>" <?= ((int)$cat['id'] === (int)$noticia['categoria_id']) ? 'selected' : '' ?>>
+                    <?= e($cat['nome']) ?>
+                  </option>
+                <?php endforeach; ?>
+                <?php if (empty($lista_categorias)): ?>
+                  <option value="">Geral</option>
+                <?php endif; ?>
+              </select>
+            </div>
+
+            <div>
+              <label class="ed-modal__grid-label" for="mgr-tom">Tom da reportagem</label>
+              <select id="mgr-tom" class="ed-modal__select">
+                <option value="neutro" selected>Neutro e factual</option>
+                <option value="celebrativo">Celebrativo / positivo</option>
+                <option value="critico">Crítico / reflexivo</option>
+                <option value="urgente">Urgente / alerta</option>
+                <option value="educativo">Educativo / didático</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Observação editorial discreta -->
+          <div class="ed-modal__note">
+            <?= ui_icon('info', 'ic--sm') ?>
+            <span>Revise as informações, confirme os dados e edite o conteúdo antes de publicar.</span>
+          </div>
+
+        </div>
+
+        <!-- Botões -->
+        <div class="ed-modal__foot">
+          <button type="button" class="btn" data-modal-close>Cancelar</button>
+          <button type="button" id="mgr-btn-gerar" class="ed-btn-primary" onclick="gerarReportagemCompleta()">
+            <?= ui_icon('pen', 'ic--sm') ?>
+            <span>Gerar reportagem</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Estado: Carregando -->
+      <div id="mgr-loading" class="ed-modal__state" style="display:none">
+        <div class="ed-modal__spinner" aria-hidden="true"></div>
+        <div style="font-size:15px;font-weight:600;color:#0f172a;margin-bottom:6px">Redigindo reportagem<span class="ai-loading__dots"></span></div>
+        <div style="font-size:13px;color:#64748b">Estruturando título, subtítulo e corpo da matéria com base nas fontes informadas.</div>
+      </div>
+
+      <!-- Estado: Resultado -->
+      <div id="mgr-resultado" class="ed-modal__body" style="display:none">
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px">
+          <div style="display:flex;align-items:center;gap:8px;color:#0f172a">
+            <span style="color:#15803d;display:inline-flex"><?= ui_icon('check-c', 'ic--sm') ?></span>
+            <strong style="font-size:14.5px">Rascunho pronto para revisão</strong>
+          </div>
+          <span style="font-size:12px;color:#64748b">Confira antes de aplicar</span>
+        </div>
+
+        <!-- Preview da reportagem gerada -->
+        <div class="ed-preview">
+          <div class="ed-preview__row ed-preview__row--muted" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+            <div>
+              <div class="ed-preview__meta">Chapéu</div>
+              <div id="mgr-preview-chapeu" class="ed-preview__chapeu"></div>
+            </div>
+            <button type="button" onclick="mgr_editarCampo('chapeu')" style="font-size:11.5px;color:#64748b;background:none;border:none;cursor:pointer;text-decoration:underline">Editar</button>
+          </div>
+
+          <div class="ed-preview__row">
+            <div class="ed-preview__meta">Título</div>
+            <div id="mgr-preview-titulo" class="ed-preview__titulo"></div>
+          </div>
+
+          <div class="ed-preview__row">
+            <div class="ed-preview__meta">Subtítulo</div>
+            <div id="mgr-preview-subtitulo" class="ed-preview__subtitulo"></div>
+          </div>
+
+          <div class="ed-preview__row ed-preview__row--muted">
+            <div class="ed-preview__meta">Palavras-chave</div>
+            <div id="mgr-preview-keywords" style="font-size:12px;color:#334155;display:flex;flex-wrap:wrap;gap:5px"></div>
+          </div>
+
+          <div class="ed-preview__row">
+            <div class="ed-preview__meta" style="margin-bottom:8px">Texto da matéria</div>
+            <div id="mgr-preview-corpo" class="ed-preview__corpo"></div>
+          </div>
+        </div>
+
+        <!-- Ações -->
+        <div class="ed-modal__foot ed-modal__foot--between">
+          <button type="button" class="btn btn--sm" onclick="gerarReportagemCompleta()">
+            <?= ui_icon('restore', 'ic--sm') ?> Gerar novamente
+          </button>
+          <div class="ed-modal__foot-actions">
+            <button type="button" class="btn" data-modal-close>Cancelar</button>
+            <button type="button" class="ed-btn-primary" onclick="mgr_aplicarNoEditor()">
+              <?= ui_icon('check', 'ic--sm') ?>
+              <span>Aplicar no editor</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Estado: Erro -->
+      <div id="mgr-erro" class="ed-modal__state" style="display:none">
+        <div style="color:#b91c1c;margin-bottom:10px"><?= ui_icon('alert', 'ic--lg') ?></div>
+        <div id="mgr-erro-titulo" style="font-size:15px;font-weight:700;color:#b91c1c;margin-bottom:6px">Não foi possível gerar a reportagem</div>
+        <div id="mgr-erro-msg" style="font-size:13px;color:#64748b;margin-bottom:18px;line-height:1.55;max-width:400px;margin-inline:auto"></div>
+        <button type="button" class="btn" onclick="mgr_voltarConfig()">Voltar e tentar novamente</button>
+      </div>
+
+    </div><!-- /scroll -->
+  </div>
+</div>
+
+<script>
+// ---- Lógica do modal "Gerar Reportagem Completa" ----
+(function () {
+  var dadosGerados = null;
+
+  window.abrirModalGerarReportagem = function () {
+    mgr_mostrar('config');
+    if (window.farolModal) window.farolModal.open('modal-gerar-reportagem');
+    setTimeout(function () {
+      var el = document.getElementById('mgr-pauta');
+      if (el) el.focus();
+    }, 60);
+  };
+
+  window.gerarReportagemCompleta = function () {
+    var pauta  = (document.getElementById('mgr-pauta')  || {}).value  || '';
+    var fatos  = (document.getElementById('mgr-fatos')  || {}).value  || '';
+    var estilo = (document.getElementById('mgr-estilo') || {}).value  || 'jornalistico';
+    var tam    = (document.getElementById('mgr-tamanho')|| {}).value  || 'media';
+    var cat    = (document.getElementById('mgr-categoria')|| {}).value|| '';
+    var tom    = (document.getElementById('mgr-tom')    || {}).value  || 'neutro';
+
+    if (!pauta.trim()) {
+      var el = document.getElementById('mgr-pauta');
+      if (el) { el.focus(); el.style.border='2px solid #ef4444'; setTimeout(function(){el.style.border='';},2500); }
+      if (window.farolToast) window.farolToast('⚠️ Informe a pauta / assunto principal.');
+      return;
+    }
+    if (!fatos.trim()) {
+      var el2 = document.getElementById('mgr-fatos');
+      if (el2) { el2.focus(); el2.style.border='2px solid #ef4444'; setTimeout(function(){el2.style.border='';},2500); }
+      if (window.farolToast) window.farolToast('⚠️ Informe os fatos e informações disponíveis.');
+      return;
+    }
+
+    mgr_mostrar('loading');
+
+    var payload = {
+      csrf_token:    window.FAROL_CSRF || '',
+      tipo_conteudo: 'reportagem_completa',
+      modo:          'gerar',
+      estilo:        estilo,
+      assunto:       pauta,
+      informacoes:   fatos,
+      nome_jornal:   'O Farol',
+      publico_alvo:  'estudantes e comunidade escolar',
+      cidade:        '',
+      tema_edicao:   cat,
+      tamanho:       tam,
+      tom:           tom,
+    };
+
+    fetch((window.FAROL_BASE_URL || '') + '/admin/api-ai-assistant.php', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify(payload),
+    })
+    .then(function (r) { return r.json(); })
+    .then(function (data) {
+      if (data.erro) {
+        mgr_mostrarErro(data.erro, data.ajuda || '');
+        return;
+      }
+      var s = data.sugestoes && data.sugestoes[0];
+      if (!s || !s.dados) {
+        mgr_mostrarErro('A IA não retornou uma estrutura válida. Tente novamente com mais informações.');
+        return;
+      }
+      dadosGerados = s.dados;
+      mgr_renderizarPreview(dadosGerados);
+      mgr_mostrar('resultado');
+    })
+    .catch(function () {
+      mgr_mostrarErro('Erro de conexão. Verifique sua internet e tente novamente.');
+    });
+  };
+
+  function mgr_mostrar(estado) {
+    ['mgr-config-painel','mgr-loading','mgr-resultado','mgr-erro'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.style.display = 'none';
+    });
+    var alvo = {
+      config:    'mgr-config-painel',
+      loading:   'mgr-loading',
+      resultado: 'mgr-resultado',
+      erro:      'mgr-erro',
+    }[estado];
+    var a = document.getElementById(alvo);
+    if (a) a.style.display = '';
+  }
+
+  window.mgr_voltarConfig = function () { mgr_mostrar('config'); };
+
+  function mgr_mostrarErro(msg, ajuda) {
+    var t = document.getElementById('mgr-erro-titulo');
+    var m = document.getElementById('mgr-erro-msg');
+    if (t) t.textContent = 'Não foi possível gerar a reportagem';
+    if (m) m.textContent = msg + (ajuda ? ' ' + ajuda : '');
+    mgr_mostrar('erro');
+  }
+
+  function mgr_renderizarPreview(d) {
+    setText('mgr-preview-chapeu', d.chapeu || '');
+    setText('mgr-preview-titulo', d.titulo || '');
+    setText('mgr-preview-subtitulo', d.subtitulo || '');
+
+    // Keywords como badges
+    var kwEl = document.getElementById('mgr-preview-keywords');
+    if (kwEl) {
+      var kws = (d.keywords || '').split(',').map(function(k){return k.trim();}).filter(Boolean);
+      kwEl.innerHTML = kws.map(function(k){
+        return '<span style="display:inline-block;padding:2px 8px;background:rgba(14,58,75,.08);border-radius:20px;font-size:11px;color:#0e3a4b;font-weight:600">' + esc(k) + '</span>';
+      }).join('');
+    }
+
+    // Corpo como HTML
+    var corpoEl = document.getElementById('mgr-preview-corpo');
+    if (corpoEl) {
+      corpoEl.innerHTML = d.corpo_html || esc(d.corpo || '');
+    }
+  }
+
+  window.mgr_aplicarNoEditor = function () {
+    if (!dadosGerados) return;
+    var d = dadosGerados;
+
+    // Aplica título
+    var tit = document.querySelector('[name="titulo"]');
+    if (tit) { tit.value = d.titulo || ''; tit.dispatchEvent(new Event('input',{bubbles:true})); }
+
+    // Aplica subtítulo
+    var sub = document.querySelector('[name="subtitulo"]');
+    if (sub) { sub.value = d.subtitulo || ''; sub.dispatchEvent(new Event('input',{bubbles:true})); }
+
+    // Aplica chapéu
+    var chap = document.getElementById('campo-chapeu');
+    if (chap) { chap.value = d.chapeu || ''; chap.dispatchEvent(new Event('input',{bubbles:true})); }
+
+    // Aplica keywords
+    var kw = document.getElementById('campo-meta-keywords');
+    if (kw) { kw.value = d.keywords || ''; kw.dispatchEvent(new Event('input',{bubbles:true})); }
+
+    // Aplica corpo no WYSIWYG
+    if (d.corpo_html) {
+      var wysiwyg = document.getElementById('wysiwyg-editor');
+      var htmlTa  = document.getElementById('corpo-materia-html');
+      if (wysiwyg) {
+        wysiwyg.innerHTML = d.corpo_html;
+        wysiwyg.dispatchEvent(new Event('input',{bubbles:true}));
+      }
+      if (htmlTa) {
+        htmlTa.value = d.corpo_html;
+        htmlTa.dispatchEvent(new Event('input',{bubbles:true}));
+      }
+      // Atualiza contadores e preview
+      if (typeof updateWordCount === 'function') updateWordCount();
+      if (typeof triggerPreviewUpdate === 'function') triggerPreviewUpdate(true);
+    }
+
+    if (window.farolModal) window.farolModal.close('modal-gerar-reportagem');
+    if (window.farolToast) window.farolToast('✨ Reportagem aplicada no editor! Revise antes de salvar.');
+  };
+
+  window.mgr_editarCampo = function (campo) {
+    if (!dadosGerados) return;
+    var novo = window.prompt('Editar ' + campo + ':', dadosGerados[campo] || '');
+    if (novo !== null) {
+      dadosGerados[campo] = novo;
+      mgr_renderizarPreview(dadosGerados);
+    }
+  };
+
+  function setText(id, val) {
+    var el = document.getElementById(id);
+    if (el) el.textContent = val;
+  }
+  function esc(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  // ---- Sugestões e melhorias inline (sem abrir modais extras) ----
+  var inlineCache = {};
+
+  window.fecharInline = function (campo) {
+    var box = document.getElementById('ai-inline-' + campo);
+    if (box) { box.style.display = 'none'; box.innerHTML = ''; }
+  };
+
+  window.aplicarInline = function (campo, idx) {
+    var lista = inlineCache[campo] || [];
+    var item = lista[idx];
+    if (!item || !item.texto) return;
+
+    if (campo === 'titulo' || campo === 'subtitulo') {
+      var el = document.querySelector('[name="' + campo + '"]');
+      if (el) {
+        el.value = item.texto;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    } else if (campo === 'corpo') {
+      var wysiwyg = document.getElementById('wysiwyg-editor');
+      var htmlTa  = document.getElementById('corpo-materia-html');
+      var paragrafos = item.texto.split(/\n{2,}/).map(function (p) {
+        return '<p>' + esc(p.trim()).replace(/\n/g, '<br>') + '</p>';
+      }).join('\n');
+      if (wysiwyg) {
+        wysiwyg.innerHTML = paragrafos;
+        wysiwyg.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      if (htmlTa) {
+        htmlTa.value = paragrafos;
+        htmlTa.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      if (typeof updateWordCount === 'function') updateWordCount();
+      if (typeof triggerPreviewUpdate === 'function') triggerPreviewUpdate(true);
+    }
+
+    fecharInline(campo);
+    if (window.farolToast) window.farolToast('✨ Melhoria aplicada!');
+  };
+
+  window.sugerirInline = function (campo, acao, btn) {
+    var box = document.getElementById('ai-inline-' + campo);
+    if (!box) return;
+
+    var titEl = document.querySelector('[name="titulo"]');
+    var subEl = document.querySelector('[name="subtitulo"]');
+    var wysiwyg = document.getElementById('wysiwyg-editor');
+    var catSel = document.getElementById('campo-categoria');
+
+    var tituloAtual = titEl ? titEl.value.trim() : '';
+    var subAtual    = subEl ? subEl.value.trim() : '';
+    var corpoAtual  = wysiwyg ? (wysiwyg.innerText || wysiwyg.textContent || '').trim() : '';
+    var catNome     = catSel && catSel.selectedIndex >= 0 ? catSel.options[catSel.selectedIndex].text : '';
+
+    var textoAlvo = campo === 'titulo' ? tituloAtual : (campo === 'subtitulo' ? subAtual : corpoAtual);
+
+    if (campo === 'corpo' && !corpoAtual) {
+      if (window.farolToast) window.farolToast('⚠️ Escreva um texto no corpo da matéria ou use "Gerar reportagem com IA".');
+      return;
+    }
+
+    var usarAprimorar = (campo === 'corpo') || (textoAlvo.length > 0 && acao === 'melhorar');
+    var assuntoCtx = corpoAtual
+      ? corpoAtual.slice(0, 1200)
+      : (tituloAtual || subAtual || catNome);
+
+    if (!usarAprimorar && !assuntoCtx) {
+      if (window.farolToast) window.farolToast('⚠️ Digite uma ideia no título/texto ou use "Gerar reportagem com IA".');
+      return;
+    }
+
+    var rotulos = {
+      titulo:    acao === 'melhorar' ? 'Melhorias para o título' : 'Sugestões de título',
+      subtitulo: acao === 'melhorar' ? 'Ajustes para o subtítulo' : 'Sugestões de subtítulo',
+      corpo:     acao === 'gramatica' ? 'Correção gramatical do texto' : 'Escrita aprimorada do texto'
+    };
+
+    if (btn) btn.disabled = true;
+    box.style.display = 'block';
+    box.innerHTML =
+      '<div class="ai-inline-box__head">' +
+      '  <span>✨ ' + esc(rotulos[campo] || 'Sugestões da IA') + '…</span>' +
+      '  <button type="button" class="ai-inline-box__close" onclick="fecharInline(\'' + campo + '\')" aria-label="Fechar">×</button>' +
+      '</div>' +
+      '<div style="font-size:12.5px;color:var(--text-muted)">Gerando opções…</div>';
+
+    var tipoApi = campo === 'titulo' ? 'titulo_noticia' : (campo === 'subtitulo' ? 'subtitulo_noticia' : 'descricao');
+
+    fetch((window.FAROL_BASE_URL || '') + '/admin/api-ai-assistant.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        csrf_token: window.FAROL_CSRF || '',
+        tipo_conteudo: tipoApi,
+        modo: usarAprimorar ? 'aprimorar' : 'gerar',
+        acao_aprimoramento: acao,
+        texto_existente: textoAlvo,
+        assunto: assuntoCtx,
+        informacoes: tituloAtual ? ('Título: ' + tituloAtual) : '',
+        estilo: 'jornalistico',
+        nome_jornal: 'O Farol',
+        tema_edicao: catNome
+      })
+    })
+    .then(function (r) { return r.json(); })
+    .then(function (data) {
+      if (btn) btn.disabled = false;
+      if (data.erro || !data.sugestoes || !data.sugestoes.length) {
+        box.innerHTML =
+          '<div class="ai-inline-box__head">' +
+          '  <span>⚠️ Não foi possível gerar</span>' +
+          '  <button type="button" class="ai-inline-box__close" onclick="fecharInline(\'' + campo + '\')">×</button>' +
+          '</div>' +
+          '<div style="font-size:12.5px;color:#b91c1c">' + esc(data.erro || 'Tente novamente em instantes.') + '</div>';
+        return;
+      }
+
+      inlineCache[campo] = data.sugestoes.slice(0, 3);
+      var itensHtml = inlineCache[campo].map(function (s, idx) {
+        return '<div class="ai-inline-item">' +
+               '  <div class="ai-inline-item__text">' + esc(s.texto) + '</div>' +
+               '  <button type="button" class="ai-inline-item__apply" onclick="aplicarInline(\'' + campo + '\',' + idx + ')">Aplicar</button>' +
+               '</div>';
+      }).join('');
+
+      box.innerHTML =
+        '<div class="ai-inline-box__head">' +
+        '  <span>✨ ' + esc(rotulos[campo] || 'Sugestões') + '</span>' +
+        '  <button type="button" class="ai-inline-box__close" onclick="fecharInline(\'' + campo + '\')" aria-label="Fechar">×</button>' +
+        '</div>' +
+        '<div class="ai-inline-list">' + itensHtml + '</div>';
+    })
+    .catch(function () {
+      if (btn) btn.disabled = false;
+      box.innerHTML =
+        '<div class="ai-inline-box__head">' +
+        '  <span>⚠️ Erro de conexão</span>' +
+        '  <button type="button" class="ai-inline-box__close" onclick="fecharInline(\'' + campo + '\')">×</button>' +
+        '</div>' +
+        '<div style="font-size:12.5px;color:#b91c1c">Verifique sua conexão e tente novamente.</div>';
+    });
+  };
 })();
 </script>
 
