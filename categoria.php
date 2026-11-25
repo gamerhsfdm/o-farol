@@ -54,16 +54,16 @@ $total_paginas = ceil($total_noticias / $por_pagina);
 <main id="conteudo-principal" class="container-farol py-8 site-listing site-category">
   
   <!-- CABEÇALHO DA SEÇÃO / EDITORIA -->
-  <header class="listing-masthead editorial-card p-6 sm:p-8 mb-8 bg-white border-l-4 border-[#b91c1c]" style="border-left-color: <?= e((string)($categoria['cor'] ?? '#b91c1c')) ?>">
-    <div class="flex items-center gap-2 mb-2">
-      <span class="editorial-badge badge-crimson text-[9px]">CADERNO TEMÁTICO</span>
-      <span class="text-xs text-gray-400 font-sans uppercase tracking-wider"><?= $total_noticias ?> publicações</span>
+  <header class="listing-masthead mb-8">
+    <div class="flex items-center gap-3 mb-2">
+      <span class="editorial-badge badge-crimson">Editoria</span>
+      <span class="text-xs text-[#64748b] font-medium"><?= $total_noticias ?> <?= $total_noticias === 1 ? 'publicação' : 'publicações' ?></span>
     </div>
-    <h1 class="text-3xl sm:text-4xl md:text-5xl font-headline font-extrabold text-[#111827]">
+    <h1 class="font-bold text-[#0f172a]">
       <?= e($categoria['nome']) ?>
     </h1>
     <?php if (!empty($categoria['descricao'])): ?>
-      <p class="text-sm sm:text-base text-gray-600 font-sans mt-2 max-w-3xl leading-relaxed">
+      <p class="text-sm sm:text-base text-[#475569] mt-2.5 max-w-3xl leading-relaxed">
         <?= e($categoria['descricao']) ?>
       </p>
     <?php endif; ?>
@@ -71,47 +71,81 @@ $total_paginas = ceil($total_noticias / $por_pagina);
 
   <!-- GRADE DE NOTÍCIAS DA CATEGORIA -->
   <?php if (!empty($noticias)): ?>
-    <div class="listing-grid grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+    <?php
+      $lead_cat = ($pagina === 1 && count($noticias) > 1) ? array_shift($noticias) : null;
+    ?>
+    <?php if ($lead_cat): ?>
+      <article class="listing-lead relative">
+        <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode($lead_cat['slug']) ?>" class="listing-lead__media block">
+          <?php if (!empty($lead_cat['imagem_capa'])): ?>
+            <img src="<?= BASE_URL ?>/<?= e($lead_cat['imagem_capa']) ?>" alt="<?= e($lead_cat['titulo']) ?>">
+          <?php else: ?>
+            <div class="w-full h-full bg-[#f0ebe1] flex items-center justify-center text-[#8a1c27] font-headline italic text-lg p-6 text-center">
+              <?= e($categoria['nome']) ?>
+            </div>
+          <?php endif; ?>
+        </a>
+        <div>
+          <?php if (!empty($lead_cat['chapeu'])): ?>
+            <span class="editorial-badge badge-crimson"><?= e($lead_cat['chapeu']) ?></span>
+          <?php endif; ?>
+          <h2 class="font-headline font-bold text-[#1e1a18]">
+            <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode($lead_cat['slug']) ?>">
+              <?= e($lead_cat['titulo']) ?>
+            </a>
+          </h2>
+          <?php if (!empty($lead_cat['subtitulo'])): ?>
+            <p class="font-editorial-body text-base text-[#4b443f] leading-relaxed mb-4">
+              <?= e($lead_cat['subtitulo']) ?>
+            </p>
+          <?php endif; ?>
+          <p class="meta">
+            <time datetime="<?= date('Y-m-d', strtotime($lead_cat['publicado_em'])) ?>"><?= e((string)(format_date_ptbr($lead_cat['publicado_em'], 'j \d\e F \d\e Y') ?? date('d/m/Y', strtotime($lead_cat['publicado_em'])))) ?></time>
+            <span>Ler reportagem &rarr;</span>
+          </p>
+        </div>
+      </article>
+    <?php endif; ?>
+
+    <div class="listing-grid grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-10">
       <?php foreach ($noticias as $item): ?>
-        <article class="news-card editorial-card flex flex-col justify-between overflow-hidden bg-white">
+        <article class="news-card flex flex-col justify-between">
           <div>
             <?php if (!empty($item['imagem_capa'])): ?>
-              <div class="img-zoom-wrapper border-b border-gray-200">
+              <div class="img-zoom-wrapper mb-4">
                 <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode($item['slug']) ?>">
                   <img src="<?= BASE_URL ?>/<?= e($item['imagem_capa']) ?>" 
                        alt="<?= e($item['titulo']) ?>" 
-                       class="w-full h-48 object-cover">
+                       class="w-full object-cover" loading="lazy" decoding="async">
                 </a>
               </div>
             <?php else: ?>
-              <div class="w-full h-36 bg-[#0f4c5c] flex items-center justify-center text-white text-xs font-headline font-bold p-4 text-center">
+              <div class="w-full h-36 bg-[#f0ebe1] border border-[#e7e2d8] rounded-sm flex items-center justify-center text-[#8a1c27] text-sm font-headline italic p-4 text-center mb-4">
                 <?= e($categoria['nome']) ?>
               </div>
             <?php endif; ?>
 
-            <div class="p-5">
-              <?php if (!empty($item['chapeu'])): ?>
-                <span class="editorial-badge badge-teal text-[8px] mb-2"><?= e($item['chapeu']) ?></span>
-              <?php endif; ?>
+            <?php if (!empty($item['chapeu'])): ?>
+              <span class="editorial-badge badge-crimson mb-1.5"><?= e($item['chapeu']) ?></span>
+            <?php endif; ?>
 
-              <h2 class="text-lg font-headline font-bold text-[#111827] leading-snug my-2 hover:text-[#b91c1c] transition-colors">
-                <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode($item['slug']) ?>">
-                  <?= e($item['titulo']) ?>
-                </a>
-              </h2>
+            <h2 class="font-headline font-bold text-[#1e1a18] leading-snug mb-2">
+              <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode($item['slug']) ?>">
+                <?= e($item['titulo']) ?>
+              </a>
+            </h2>
 
-              <p class="text-xs text-gray-600 font-sans leading-relaxed line-clamp-3 mb-4">
+            <?php if (!empty($item['subtitulo'])): ?>
+              <p class="text-sm text-[#4b443f] font-sans leading-relaxed line-clamp-3 mb-3">
                 <?= e($item['subtitulo']) ?>
               </p>
-            </div>
+            <?php endif; ?>
           </div>
 
-          <div class="px-5 py-3 bg-[#fbfbf9] border-t border-gray-100 flex items-center justify-between text-xs text-gray-500 font-sans">
-            <span><?= date('d/m/Y', strtotime($item['publicado_em'])) ?></span>
-            <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode($item['slug']) ?>" class="font-bold text-[#b91c1c] hover:underline flex items-center gap-1">
-              Ler mais <span>→</span>
-            </a>
-          </div>
+          <p class="meta">
+            <time datetime="<?= date('Y-m-d', strtotime($item['publicado_em'])) ?>"><?= e((string)(format_date_ptbr($item['publicado_em'], 'd M Y') ?? date('d/m/Y', strtotime($item['publicado_em'])))) ?></time>
+            <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode($item['slug']) ?>" class="font-semibold text-[#8a1c27] hover:underline">Ler mais &rarr;</a>
+          </p>
         </article>
       <?php endforeach; ?>
     </div>

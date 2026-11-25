@@ -27,14 +27,14 @@ $footer_lines = static fn(?string $text): array => array_values(array_filter(arr
         <div class="footer__brand">
           <a class="footer__logo" href="<?= BASE_URL ?>/index.php" aria-label="<?= e($settings['site_nome']) ?> — página inicial">
             <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
-              <path d="M24 57L28.5 24H35.5L40 57H24Z" fill="#e3a1a8"/>
-              <path d="M26.2 41H37.8L36.6 50H27.4L26.2 41Z" fill="#2b1014"/>
-              <path d="M28 30.5H36L35.4 36H28.6L28 30.5Z" fill="#2b1014"/>
-              <rect x="27" y="20" width="10" height="4" fill="#f4efe6"/>
-              <rect x="29.5" y="12.5" width="5" height="7.5" fill="#2b1014" stroke="#f4efe6" stroke-width="1.6"/>
-              <path d="M28 12.5L32 7.5L36 12.5H28Z" fill="#f4efe6"/>
-              <path d="M25 15.5L8 11M25 17.5L5 18M39 15.5L56 11M39 17.5L59 18" stroke="#e3a1a8" stroke-width="1.8" stroke-linecap="round"/>
-              <path d="M16 57H48" stroke="#f4efe6" stroke-width="2" stroke-linecap="round"/>
+              <path d="M24 57L28.5 24H35.5L40 57H24Z" fill="#a11d2b"/>
+              <path d="M26.2 41H37.8L36.6 50H27.4L26.2 41Z" fill="#0f172a"/>
+              <path d="M28 30.5H36L35.4 36H28.6L28 30.5Z" fill="#0f172a"/>
+              <rect x="27" y="20" width="10" height="4" fill="#f8fafc"/>
+              <rect x="29.5" y="12.5" width="5" height="7.5" fill="#0f172a" stroke="#f8fafc" stroke-width="1.6"/>
+              <path d="M28 12.5L32 7.5L36 12.5H28Z" fill="#f8fafc"/>
+              <path d="M25 15.5L8 11M25 17.5L5 18M39 15.5L56 11M39 17.5L59 18" stroke="#a11d2b" stroke-width="1.8" stroke-linecap="round"/>
+              <path d="M16 57H48" stroke="#f8fafc" stroke-width="2" stroke-linecap="round"/>
             </svg>
             <span><?= e($settings['site_nome']) ?></span>
           </a>

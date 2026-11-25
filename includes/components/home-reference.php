@@ -90,7 +90,7 @@ $has_main_columns = $latest || $most_read || $enquete;
         <?php if ($date($hero['publicado_em'] ?? null) !== ''): ?><time datetime="<?= e($iso($hero['publicado_em'])) ?>"><?= e($date($hero['publicado_em'], 'j \d\e F \d\e Y')) ?></time><?php endif; ?>
         <?php if ((int)($hero['tempo_leitura'] ?? 0) > 0): ?><span><?= (int)$hero['tempo_leitura'] ?> min de leitura</span><?php endif; ?>
       </p>
-      <a class="btn btn--primary home-hero__cta" href="<?= e($news_url($hero)) ?>">Ler a reportagem</a>
+      <a class="home-hero__cta" href="<?= e($news_url($hero)) ?>">Ler reportagem completa <span aria-hidden="true">&rarr;</span></a>
     </div>
     <figure class="home-hero__media">
       <?php $image($hero, 'hero', (string)($hero['legenda_capa'] ?? ''), true); ?>
@@ -122,11 +122,35 @@ $has_main_columns = $latest || $most_read || $enquete;
   <?php if ($has_main_columns): ?>
   <!-- Últimas notícias + lateral -->
   <div class="home-cols<?= $latest ? '' : ' home-cols--single' ?>">
-    <?php if ($latest): ?>
+    <?php if ($latest):
+      $latest_top  = array_slice($latest, 0, 2);
+      $latest_rest = array_slice($latest, 2);
+    ?>
     <section class="home-latest" aria-labelledby="latest-title">
-      <div class="sec-head"><h2 id="latest-title">Últimas notícias</h2></div>
+      <div class="sec-head">
+        <h2 id="latest-title">Últimas notícias</h2>
+        <span class="sec-head__sub">Atualizações recentes da redação</span>
+      </div>
+
+      <div class="feed-grid">
+        <?php foreach ($latest_top as $article): ?>
+          <article class="card feed-card">
+            <?php $image($article, 'r32', (string)($article['titulo'] ?? '')); ?>
+            <div class="feed-card__body">
+              <p class="card__tag"><?php $tag($article); ?></p>
+              <h3><a href="<?= e($news_url($article)) ?>"><?= e($article['titulo']) ?></a></h3>
+              <?php if (!empty($article['subtitulo'])): ?>
+                <p class="card__summary"><?= e($article['subtitulo']) ?></p>
+              <?php endif; ?>
+              <p class="meta"><?php $when($article, true); ?></p>
+            </div>
+          </article>
+        <?php endforeach; ?>
+      </div>
+
+      <?php if ($latest_rest): ?>
       <ol class="feed">
-        <?php foreach ($latest as $article): ?>
+        <?php foreach ($latest_rest as $article): ?>
           <li class="card feed__item">
             <div class="feed__text">
               <p class="card__tag"><?php $tag($article); ?></p>
@@ -137,6 +161,7 @@ $has_main_columns = $latest || $most_read || $enquete;
           </li>
         <?php endforeach; ?>
       </ol>
+      <?php endif; ?>
     </section>
     <?php endif; ?>
 
@@ -144,11 +169,14 @@ $has_main_columns = $latest || $most_read || $enquete;
     <aside class="home-aside" aria-label="Leitura e participação">
       <?php if ($most_read): ?>
       <section class="rank" aria-labelledby="mais-lidas-title">
-        <div class="sec-head"><h2 id="mais-lidas-title">Mais lidas</h2></div>
+        <div class="rank__head">
+          <h2 id="mais-lidas-title">Mais lidas</h2>
+          <span class="rank__badge">Em alta</span>
+        </div>
         <ol>
           <?php foreach ($most_read as $index => $item): ?>
-            <li class="card">
-              <b class="rank__n" aria-hidden="true"><?= $index + 1 ?></b>
+            <li class="card<?= $index === 0 ? ' is-first' : '' ?>">
+              <b class="rank__n" aria-hidden="true"><?= str_pad((string)($index + 1), 2, '0', STR_PAD_LEFT) ?></b>
               <div>
                 <p class="card__tag"><?php $tag($item); ?></p>
                 <h3><a href="<?= e($news_url($item)) ?>"><?= e($item['titulo']) ?></a></h3>
@@ -195,110 +223,180 @@ $has_main_columns = $latest || $most_read || $enquete;
   </div>
   <?php endif; ?>
 
-  <?php foreach ($sections as $s_index => $section):
-    $items = $section['items'];
-    $lead  = $items[0];
-    $rest  = array_slice($items, 1);
-    $variant = ['a', 'b', 'c'][$s_index % 3];
+  <?php
+  // Organiza as editorias com composições variadas e sem espaços vazios:
+  // - Seções com 2+ matérias usam layout completo (lead + rail ou wide + briefs)
+  // - Seções com 1 matéria alternam entre: Vitrine Escura (spotlight), Mosaico em pares/trios e Faixa Clara invertida
+  $s_count = count($sections);
+  $s_idx = 0;
+  $showcase_done = false;
+  while ($s_idx < $s_count):
+    $section = $sections[$s_idx];
+    $items   = $section['items'];
+    $lead    = $items[0];
+    $rest    = array_slice($items, 1);
+
+    // Caso 1: Editoria com 2+ matérias -> layout multi-item (lead + rail lateral)
+    if (count($items) >= 2):
+      $s_idx++;
   ?>
   <!-- Editoria: <?= e($section['nome']) ?> -->
-  <section class="cat cat--<?= $variant ?>" aria-labelledby="cat-<?= (int)$section['id'] ?>-title">
+  <section class="cat cat--a" aria-labelledby="cat-<?= (int)$section['id'] ?>-title">
     <div class="cat__head">
       <div>
         <h2 id="cat-<?= (int)$section['id'] ?>-title"><?= e(category_label($section['nome'])) ?></h2>
         <?php if ($section['descricao'] !== ''): ?><p><?= e($section['descricao']) ?></p><?php endif; ?>
       </div>
       <a class="cat__all" href="<?= BASE_URL ?>/categoria.php?slug=<?= urlencode($section['slug']) ?>">
-        Todas as publicações<span><?= (int)$section['total'] ?></span>
+        Ver tudo<span><?= (int)$section['total'] ?></span>
       </a>
     </div>
 
-    <?php if ($variant === 'a'): ?>
-      <div class="cat__body">
-        <article class="card cat-lead">
-          <?php $image($lead, 'r32'); ?>
-          <h3><a href="<?= e($news_url($lead)) ?>"><?= e($lead['titulo']) ?></a></h3>
-          <?php if (!empty($lead['subtitulo'])): ?><p class="card__summary"><?= e($lead['subtitulo']) ?></p><?php endif; ?>
-          <p class="meta"><?php $when($lead); ?><?php if (!empty($lead['autores_nomes'])): ?><span>Por <?= e($lead['autores_nomes']) ?></span><?php endif; ?></p>
-        </article>
-        <?php if ($rest): ?>
-        <div class="cat-rail">
-          <?php foreach (array_slice($rest, 0, 3) as $article): ?>
-            <article class="card rail-item">
-              <div>
-                <h3><a href="<?= e($news_url($article)) ?>"><?= e($article['titulo']) ?></a></h3>
-                <p class="meta"><?php $when($article); ?></p>
-              </div>
-              <?php $image($article, 'thumb'); ?>
-            </article>
-          <?php endforeach; ?>
-        </div>
-        <?php endif; ?>
-      </div>
-
-    <?php elseif ($variant === 'b'): ?>
-      <div class="cat__body">
-        <article class="card cat-lead">
-          <?php $image($lead, 'r32'); ?>
-          <h3><a href="<?= e($news_url($lead)) ?>"><?= e($lead['titulo']) ?></a></h3>
-          <?php if (!empty($lead['subtitulo'])): ?><p class="card__summary"><?= e($lead['subtitulo']) ?></p><?php endif; ?>
-          <p class="meta"><?php $when($lead); ?><?php if (!empty($lead['autores_nomes'])): ?><span>Por <?= e($lead['autores_nomes']) ?></span><?php endif; ?></p>
-        </article>
-        <?php foreach (array_slice($rest, 0, 2) as $article): ?>
-          <article class="card cat-card">
-            <?php $image($article, 'r32'); ?>
-            <h3><a href="<?= e($news_url($article)) ?>"><?= e($article['titulo']) ?></a></h3>
-            <p class="meta"><?php $when($article); ?></p>
-          </article>
-        <?php endforeach; ?>
-        <?php foreach (array_slice($rest, 2, 2) as $article): ?>
-          <article class="card cat-brief">
-            <h3><a href="<?= e($news_url($article)) ?>"><?= e($article['titulo']) ?></a></h3>
-            <p class="meta"><?php $when($article); ?></p>
-          </article>
-        <?php endforeach; ?>
-      </div>
-
-    <?php else: ?>
-      <article class="card cat-wide">
-        <div class="cat-wide__text">
-          <h3><a href="<?= e($news_url($lead)) ?>"><?= e($lead['titulo']) ?></a></h3>
-          <?php if (!empty($lead['subtitulo'])): ?><p class="card__summary"><?= e($lead['subtitulo']) ?></p><?php endif; ?>
-          <p class="meta"><?php $when($lead); ?><?php if (!empty($lead['autores_nomes'])): ?><span>Por <?= e($lead['autores_nomes']) ?></span><?php endif; ?></p>
-        </div>
+    <div class="cat__body">
+      <article class="card cat-lead">
         <?php $image($lead, 'r32'); ?>
+        <h3><a href="<?= e($news_url($lead)) ?>"><?= e($lead['titulo']) ?></a></h3>
+        <?php if (!empty($lead['subtitulo'])): ?><p class="card__summary"><?= e($lead['subtitulo']) ?></p><?php endif; ?>
+        <p class="meta"><?php $when($lead); ?><?php if (!empty($lead['autores_nomes'])): ?><span>Por <?= e($lead['autores_nomes']) ?></span><?php endif; ?></p>
       </article>
-      <?php if ($rest): ?>
-      <div class="cat-briefs">
+      <div class="cat-rail">
         <?php foreach (array_slice($rest, 0, 3) as $article): ?>
-          <article class="card cat-brief">
-            <h3><a href="<?= e($news_url($article)) ?>"><?= e($article['titulo']) ?></a></h3>
-            <?php if (!empty($article['subtitulo'])): ?><p class="card__summary"><?= e($article['subtitulo']) ?></p><?php endif; ?>
-            <p class="meta"><?php $when($article); ?></p>
+          <article class="card rail-item">
+            <div>
+              <h3><a href="<?= e($news_url($article)) ?>"><?= e($article['titulo']) ?></a></h3>
+              <p class="meta"><?php $when($article); ?></p>
+            </div>
+            <?php $image($article, 'thumb'); ?>
           </article>
         <?php endforeach; ?>
       </div>
-      <?php endif; ?>
-    <?php endif; ?>
+    </div>
   </section>
-  <?php endforeach; ?>
+
+  <?php
+    // Caso 2: Primeira editoria de destaque em Vitrine Escura imersiva (ocupa 100% com equilíbrio)
+    elseif (!$showcase_done):
+      $showcase_done = true;
+      $s_idx++;
+  ?>
+  <section class="cat-spotlight-wrap" aria-labelledby="cat-<?= (int)$section['id'] ?>-title">
+    <article class="card cat-spotlight">
+      <div class="cat-spotlight__copy">
+        <div class="cat-spotlight__top">
+          <span class="cat-spotlight__badge" id="cat-<?= (int)$section['id'] ?>-title"><?= e(category_label($section['nome'])) ?></span>
+          <?php if ($section['descricao'] !== ''): ?>
+            <span class="cat-spotlight__desc"><?= e($section['descricao']) ?></span>
+          <?php endif; ?>
+        </div>
+        <h3><a href="<?= e($news_url($lead)) ?>"><?= e($lead['titulo']) ?></a></h3>
+        <?php if (!empty($lead['subtitulo'])): ?>
+          <p class="cat-spotlight__summary"><?= e($lead['subtitulo']) ?></p>
+        <?php endif; ?>
+        <div class="cat-spotlight__foot">
+          <p class="meta"><?php $when($lead); ?><?php if (!empty($lead['autores_nomes'])): ?><span>Por <?= e($lead['autores_nomes']) ?></span><?php endif; ?></p>
+          <span class="cat-spotlight__go" aria-hidden="true">Ler matéria &rarr;</span>
+        </div>
+      </div>
+      <div class="cat-spotlight__media">
+        <?php $image($lead, 'r32', (string)($lead['titulo'] ?? '')); ?>
+      </div>
+    </article>
+  </section>
+
+  <?php
+    // Caso 3: Agrupa 2 ou 3 editorias de 1 item em Mosaico Editorial lado a lado
+    elseif ($s_idx + 1 < $s_count && count($sections[$s_idx + 1]['items']) === 1):
+      $mosaic_group = [];
+      $take = ($s_idx + 2 < $s_count && count($sections[$s_idx + 2]['items']) === 1 && ($s_count - $s_idx) !== 4) ? 3 : 2;
+      for ($m_i = 0; $m_i < $take; $m_i++) {
+        $mosaic_group[] = $sections[$s_idx + $m_i];
+      }
+      $s_idx += $take;
+  ?>
+  <section class="cat-mosaic-wrap" aria-label="Editorias em destaque">
+    <div class="cat-mosaic cat-mosaic--<?= count($mosaic_group) ?>">
+      <?php foreach ($mosaic_group as $m_sec):
+        $m_item = $m_sec['items'][0];
+      ?>
+        <article class="card mosaic-card">
+          <div class="mosaic-card__head">
+            <h2><?= e(category_label($m_sec['nome'])) ?></h2>
+            <a class="mosaic-card__all" href="<?= BASE_URL ?>/categoria.php?slug=<?= urlencode($m_sec['slug']) ?>" title="Ver todas em <?= e($m_sec['nome']) ?>">
+              <?= (int)$m_sec['total'] ?> &rarr;
+            </a>
+          </div>
+          <?php $image($m_item, 'r32', (string)($m_item['titulo'] ?? '')); ?>
+          <div class="mosaic-card__body">
+            <h3><a href="<?= e($news_url($m_item)) ?>"><?= e($m_item['titulo']) ?></a></h3>
+            <?php if (!empty($m_item['subtitulo'])): ?>
+              <p class="card__summary"><?= e($m_item['subtitulo']) ?></p>
+            <?php endif; ?>
+            <p class="meta"><?php $when($m_item); ?><?php if (!empty($m_item['autores_nomes'])): ?><span>Por <?= e($m_item['autores_nomes']) ?></span><?php endif; ?></p>
+          </div>
+        </article>
+      <?php endforeach; ?>
+    </div>
+  </section>
+
+  <?php
+    // Caso 4: Faixa editorial clara invertida (imagem à esquerda, texto à direita)
+    else:
+      $s_idx++;
+  ?>
+  <section class="cat-feature-wrap" aria-labelledby="cat-<?= (int)$section['id'] ?>-title">
+    <div class="cat__head">
+      <div>
+        <h2 id="cat-<?= (int)$section['id'] ?>-title"><?= e(category_label($section['nome'])) ?></h2>
+        <?php if ($section['descricao'] !== ''): ?><p><?= e($section['descricao']) ?></p><?php endif; ?>
+      </div>
+      <a class="cat__all" href="<?= BASE_URL ?>/categoria.php?slug=<?= urlencode($section['slug']) ?>">
+        Ver tudo<span><?= (int)$section['total'] ?></span>
+      </a>
+    </div>
+    <article class="card cat-feature">
+      <div class="cat-feature__media">
+        <?php $image($lead, 'r32', (string)($lead['titulo'] ?? '')); ?>
+      </div>
+      <div class="cat-feature__copy">
+        <?php if (!empty($lead['chapeu'])): ?>
+          <span class="editorial-badge badge-teal"><?= e($lead['chapeu']) ?></span>
+        <?php endif; ?>
+        <h3><a href="<?= e($news_url($lead)) ?>"><?= e($lead['titulo']) ?></a></h3>
+        <?php if (!empty($lead['subtitulo'])): ?><p class="card__summary"><?= e($lead['subtitulo']) ?></p><?php endif; ?>
+        <p class="meta"><?php $when($lead); ?><?php if (!empty($lead['autores_nomes'])): ?><span>Por <?= e($lead['autores_nomes']) ?></span><?php endif; ?></p>
+      </div>
+    </article>
+  </section>
+  <?php
+    endif;
+  endwhile;
+  ?>
 
   <?php if ($opiniao || ($flagrante && !empty($flagrante['foto_url']))): ?>
   <!-- Opinião e flagrante -->
   <section class="opinion" aria-label="Opinião e flagrantes">
-    <?php if ($opiniao): ?>
+    <?php if ($opiniao):
+      $op_nome = (string)($opiniao['autor']['nome'] ?? $opiniao['autores_nomes'] ?? 'Redação discente');
+      $op_initials = mb_strtoupper(mb_substr($op_nome, 0, 2, 'UTF-8'), 'UTF-8');
+      $op_foto = (string)($opiniao['autor']['foto'] ?? '');
+      $op_foto_ok = $op_foto !== '' && is_file(__DIR__ . '/../../' . ltrim($op_foto, '/'));
+    ?>
       <article class="card opinion__text">
-        <p class="opinion__kicker">Coluna de opinião</p>
-        <h2><a href="<?= e($news_url($opiniao)) ?>">“<?= e($opiniao['titulo']) ?>”</a></h2>
+        <div class="opinion__top">
+          <span class="opinion__kicker">Coluna de opinião</span>
+          <span class="opinion__quote-mark" aria-hidden="true">“</span>
+        </div>
+        <h2><a href="<?= e($news_url($opiniao)) ?>"><?= e($opiniao['titulo']) ?></a></h2>
         <?php if (!empty($opiniao['subtitulo'])): ?><p class="card__summary"><?= e($opiniao['subtitulo']) ?></p><?php endif; ?>
         <div class="opinion__author">
-          <?php if (!empty($opiniao['autor']['foto'])): ?>
-            <img src="<?= BASE_URL ?>/<?= e((string)$opiniao['autor']['foto']) ?>" alt="" loading="lazy" decoding="async">
+          <?php if ($op_foto_ok): ?>
+            <img src="<?= BASE_URL ?>/<?= e($op_foto) ?>" alt="" loading="lazy" decoding="async" onerror="this.style.display='none';this.nextElementSibling.style.display='grid';">
+            <span class="opinion__initials" style="display:none" aria-hidden="true"><?= e($op_initials) ?></span>
           <?php else: ?>
-            <span class="opinion__initials" aria-hidden="true"><?= e(mb_strtoupper(mb_substr((string)($opiniao['autor']['nome'] ?? 'OF'), 0, 2, 'UTF-8'), 'UTF-8')) ?></span>
+            <span class="opinion__initials" aria-hidden="true"><?= e($op_initials) ?></span>
           <?php endif; ?>
           <span>
-            <strong><?= e((string)($opiniao['autor']['nome'] ?? $opiniao['autores_nomes'] ?? 'Redação discente')) ?></strong>
+            <strong><?= e($op_nome) ?></strong>
             <?php if (!empty($opiniao['autor']['turma'])): ?><small><?= e($opiniao['autor']['turma']) ?></small><?php endif; ?>
           </span>
         </div>
@@ -306,9 +404,12 @@ $has_main_columns = $latest || $most_read || $enquete;
     <?php endif; ?>
     <?php if ($flagrante && !empty($flagrante['foto_url'])): ?>
       <figure class="opinion__photo">
-        <div class="m m--r32"><img class="m__img" src="<?= BASE_URL ?>/<?= e((string)$flagrante['foto_url']) ?>" alt="<?= e((string)($flagrante['legenda'] ?? $flagrante['titulo'] ?? '')) ?>" loading="lazy" decoding="async"></div>
+        <div class="opinion__frame">
+          <span class="opinion__photo-badge">Flagrante da semana</span>
+          <div class="m m--r32"><img class="m__img" src="<?= BASE_URL ?>/<?= e((string)$flagrante['foto_url']) ?>" alt="<?= e((string)($flagrante['legenda'] ?? $flagrante['titulo'] ?? '')) ?>" loading="lazy" decoding="async"></div>
+        </div>
         <figcaption>
-          <span><strong>Flagrante da semana.</strong> <?= e((string)($flagrante['legenda'] ?? '')) ?></span>
+          <span><?= e((string)($flagrante['legenda'] ?? '')) ?></span>
           <?php if (!empty($flagrante['fotografo'])): ?><span class="credit"><?= e($credit((string)$flagrante['fotografo'])) ?></span><?php endif; ?>
         </figcaption>
       </figure>

@@ -160,190 +160,164 @@ require_once __DIR__ . '/includes/header.php';
 ?>
 
 <main id="conteudo-principal" class="container-farol py-8 site-article">
-  
-  <!-- BREADCRUMB EDITORIAL -->
-  <nav class="flex items-center gap-2 text-xs text-gray-500 font-sans mb-6 pb-2 border-b border-gray-200">
-    <a href="<?= BASE_URL ?>/index.php" class="hover:text-black font-semibold">Capa</a>
-    <span>/</span>
-    <a href="<?= BASE_URL ?>/categoria.php?slug=<?= urlencode($noticia['categoria_slug'] ?? 'geral') ?>" class="hover:text-[#b91c1c] font-bold uppercase text-[#0f4c5c]">
+
+  <!-- Breadcrumb Editorial -->
+  <nav class="art-crumb" aria-label="Navegação estrutural">
+    <a href="<?= BASE_URL ?>/index.php">Início</a>
+    <span class="art-crumb__sep" aria-hidden="true">/</span>
+    <a href="<?= BASE_URL ?>/categoria.php?slug=<?= urlencode($noticia['categoria_slug'] ?? 'geral') ?>" class="art-crumb__cat">
       <?= e($noticia['categoria_nome']) ?>
     </a>
-    <span>/</span>
-    <span class="text-gray-400 truncate max-w-sm"><?= e($noticia['titulo']) ?></span>
+    <span class="art-crumb__sep" aria-hidden="true">/</span>
+    <span class="art-crumb__cur"><?= e($noticia['titulo']) ?></span>
   </nav>
 
-  <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
-    
-    <!-- ARTIGO PRINCIPAL (8 Colunas) -->
-    <div class="lg:col-span-8">
+  <div class="art-shell">
+
+    <!-- COLUNA PRINCIPAL: REPORTAGEM + MATÉRIAS RELACIONADAS -->
+    <div class="art-main">
       <?php require __DIR__ . '/includes/components/noticia-artigo.php'; ?>
+      </article>
 
-      <!-- Barra de Compartilhamento e Ações do Leitor -->
-      <div class="mt-8 pt-4 border-t border-gray-200 flex flex-wrap items-center justify-between gap-3 farol-share-bar">
-        <span class="text-xs font-bold text-gray-600 uppercase tracking-wider">Compartilhar Reportagem:</span>
-        <div class="flex items-center gap-2 flex-wrap">
-          <!-- WhatsApp -->
-          <a href="https://api.whatsapp.com/send?text=<?= urlencode($noticia['titulo'] . ' — ' . BASE_URL . '/noticia/' . $noticia['slug']) ?>" 
-             target="_blank" rel="noopener noreferrer"
-             class="btn-editorial-teal text-xs py-1.5 px-3 flex items-center gap-1.5" style="background:#15803d;border-color:#15803d">
-            WhatsApp
-          </a>
-          <!-- Twitter / X -->
-          <a href="https://twitter.com/intent/tweet?text=<?= urlencode($noticia['titulo']) ?>&url=<?= urlencode(BASE_URL . '/noticia/' . $noticia['slug']) ?>" 
-             target="_blank" rel="noopener noreferrer"
-             class="btn-editorial-teal text-xs py-1.5 px-3 flex items-center gap-1.5" style="background:#0f172a;border-color:#0f172a">
-            X (Twitter)
-          </a>
-          <!-- Copiar Link -->
-          <button type="button" onclick="navigator.clipboard.writeText(window.location.href); alert('Link da reportagem copiado com sucesso!');" 
-                  class="btn-editorial-teal text-xs py-1.5 px-3 shadow-sm">
-            Copiar Link 🔗
-          </button>
-          <!-- Imprimir / Salvar PDF -->
-          <button type="button" onclick="window.print();" 
-                  class="btn-editorial-teal text-xs py-1.5 px-3 shadow-sm" style="background:#475569;border-color:#475569" title="Imprimir matéria limpa ou salvar como PDF">
-            Imprimir / PDF 🖨️
-          </button>
+      <?php if (!empty($relacionadas)): ?>
+      <section class="art-related" aria-labelledby="related-title">
+        <div class="art-related__head">
+          <h3 id="related-title">Mais em <?= e($noticia['categoria_nome']) ?></h3>
+          <a href="<?= BASE_URL ?>/categoria.php?slug=<?= urlencode($noticia['categoria_slug'] ?? 'geral') ?>" class="cat__all">Ver editoria &rarr;</a>
         </div>
-      </div>
-
-      <!-- ========================================================
-           SEÇÃO DE COMENTÁRIOS E PARTICIPAÇÃO DOS LEITORES
-           ======================================================== -->
-      <div class="mt-12 pt-8 border-t-2 border-[#111827]" id="comentarios">
-        <div class="flex items-center justify-between mb-6">
-          <h3 class="text-xl font-headline font-bold text-gray-900 flex items-center gap-2">
-            <span>Conversa sobre a Reportagem</span>
-            <span class="text-xs font-sans font-bold bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full">
-              <?= count($comentarios) ?>
-            </span>
-          </h3>
-          <span class="text-xs text-gray-400 font-sans">Comunidade escolar Sesc-Senac</span>
-        </div>
-
-        <?php if ($mensagem_comentario): ?>
-          <div class="p-3 mb-6 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs rounded">
-            ✓ <?= e($mensagem_comentario) ?>
-          </div>
-        <?php endif; ?>
-
-        <?php if ($erro_comentario): ?>
-          <div class="p-3 mb-6 bg-red-50 border border-red-200 text-red-800 text-xs rounded">
-            ⚠️ <?= e($erro_comentario) ?>
-          </div>
-        <?php endif; ?>
-
-        <!-- Formulário para Envio de Comentário -->
-        <form method="POST" action="#comentarios" class="p-5 bg-[#fafaf8] border border-gray-200 rounded-lg mb-8 space-y-4">
-          <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>">
-          <input type="hidden" name="noticia_id" value="<?= $noticia['id'] ?>">
-
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label class="block text-[11px] font-bold text-gray-700 uppercase mb-1">Seu Nome *</label>
-              <input type="text" name="nome_autor" required placeholder="Ex: Júlia Medeiros" 
-                     class="w-full border border-gray-300 rounded p-2 text-xs bg-white focus:outline-none focus:border-[#0f4c5c]">
-            </div>
-            <div>
-              <label class="block text-[11px] font-bold text-gray-700 uppercase mb-1">Seu E-mail *</label>
-              <input type="email" name="email_autor" required placeholder="aluno@sescsenac.edu.br" 
-                     class="w-full border border-gray-300 rounded p-2 text-xs bg-white focus:outline-none focus:border-[#0f4c5c]">
-            </div>
-            <div>
-              <label class="block text-[11px] font-bold text-gray-700 uppercase mb-1">Sua Turma ou Série</label>
-              <input type="text" name="turma_autor" placeholder="Ex: 2º ano A" 
-                     class="w-full border border-gray-300 rounded p-2 text-xs bg-white focus:outline-none focus:border-[#0f4c5c]">
-            </div>
-          </div>
-
-          <div>
-            <label class="block text-[11px] font-bold text-gray-700 uppercase mb-1">Seu Comentário ou Reflexão *</label>
-            <textarea name="conteudo" rows="3" required placeholder="Compartilhe sua opinião sobre esta matéria..." 
-                      class="w-full border border-gray-300 rounded p-2 text-xs bg-white focus:outline-none focus:border-[#0f4c5c]"></textarea>
-          </div>
-
-          <div class="flex items-center justify-between">
-            <span class="text-[10px] text-gray-400">Respeite as diretrizes de convivência do jornal escolar.</span>
-            <button type="submit" name="enviar_comentario" value="1" class="btn-editorial-primary py-2 px-6 text-xs">
-              Publicar Comentário
-            </button>
-          </div>
-        </form>
-
-        <!-- Lista de Comentários dos Alunos -->
-        <div class="space-y-4">
-          <?php foreach ($comentarios as $c): ?>
-            <div class="p-4 bg-white border border-gray-100 rounded-lg shadow-2xs">
-              <div class="flex items-center justify-between mb-1.5">
-                <div class="flex items-center gap-2">
-                  <div class="w-6 h-6 rounded-full bg-[#0e2f33] text-white text-[10px] font-bold flex items-center justify-center">
-                    <?= strtoupper(substr($c['nome_autor'], 0, 1)) ?>
-                  </div>
-                  <span class="font-bold text-xs text-gray-900"><?= e($c['nome_autor']) ?></span>
-                  <?php if (!empty($c['turma_autor'])): ?>
-                    <span class="text-[10px] text-gray-400 bg-gray-50 border border-gray-200 px-1.5 py-0.5 rounded">
-                      <?= e($c['turma_autor']) ?>
-                    </span>
-                  <?php endif; ?>
-                </div>
-                <span class="text-[10.5px] text-gray-400"><?= date('d/m/Y \à\s H:i', strtotime($c['criado_em'])) ?></span>
+        <div class="art-related__grid">
+          <?php foreach ($relacionadas as $rel): ?>
+            <article class="art-related__card">
+              <div class="art-related__thumb">
+                <?php if (!empty($rel['imagem_capa'])): ?>
+                  <img src="<?= BASE_URL ?>/<?= e($rel['imagem_capa']) ?>" alt="<?= e($rel['titulo']) ?>" loading="lazy" decoding="async">
+                <?php else: ?>
+                  <div style="width:100%;height:100%;display:grid;place-items:center;font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;padding:4px;text-align:center"><?= e($noticia['categoria_nome']) ?></div>
+                <?php endif; ?>
               </div>
-              <p class="text-xs text-gray-700 font-sans leading-relaxed pl-8">
-                <?= nl2br(e($c['conteudo'])) ?>
-              </p>
-            </div>
+              <div>
+                <h4><a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode($rel['slug']) ?>"><?= e($rel['titulo']) ?></a></h4>
+                <span><?= e((string)(format_date_ptbr($rel['publicado_em'], 'd M Y') ?? date('d/m/Y', strtotime($rel['publicado_em'])))) ?></span>
+              </div>
+            </article>
           <?php endforeach; ?>
         </div>
+      </section>
+      <?php endif; ?>
+    </div>
 
-      </div>
-
-    </article>
-
-    <!-- SIDEBAR DE REPORTAGENS RELACIONADAS (4 Colunas) -->
-    <aside class="lg:col-span-4 space-y-6">
-      
-      <!-- Mais da Mesma Seção -->
-      <div class="editorial-card p-6 bg-white border border-[#e6e3da]">
-        <div class="flex items-center gap-2 pb-2 mb-4 border-b-2 border-[#111827]">
-          <svg class="w-4 h-4 text-[#b91c1c]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9.5a2.5 2.5 0 00-2.5-2.5H15"/></svg>
-          <h4 class="text-xs font-bold text-gray-900 uppercase tracking-widest font-sans">MAIS EM <?= e($noticia['categoria_nome']) ?></h4>
+    <!-- COLUNA LATERAL: PAINEL DE COMENTÁRIOS -->
+    <aside id="comentarios" aria-label="Comentários da reportagem">
+      <div class="comments-panel">
+        <div class="comments-panel__head">
+          <div class="comments-panel__title">
+            <span>Comentários</span>
+            <span class="comments-panel__count"><?= count($comentarios) ?></span>
+          </div>
+          <span class="comments-panel__sub">Comunidade Sesc-Senac</span>
         </div>
 
-        <?php if (!empty($relacionadas)): ?>
-          <div class="space-y-4">
-            <?php foreach ($relacionadas as $rel): ?>
-              <div class="border-b border-gray-100 pb-3 last:border-0 last:pb-0">
-                <h5 class="text-xs sm:text-sm font-headline font-bold text-gray-900 leading-snug hover:text-[#b91c1c] transition-colors">
-                  <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode($rel['slug']) ?>">
-                    <?= e($rel['titulo']) ?>
-                  </a>
-                </h5>
-                <span class="text-[11px] text-gray-400 block mt-1">
-                  <?= date('d/m/Y', strtotime($rel['publicado_em'])) ?>
-                </span>
+        <div class="comments-panel__scroll">
+
+          <?php if ($mensagem_comentario): ?>
+            <div class="comments-alert comments-alert--ok" role="status">
+              <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+              <span><?= e($mensagem_comentario) ?></span>
+            </div>
+          <?php endif; ?>
+
+          <?php if ($erro_comentario): ?>
+            <div class="comments-alert comments-alert--err" role="alert">
+              <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
+              <span><?= e($erro_comentario) ?></span>
+            </div>
+          <?php endif; ?>
+
+          <!-- Formulário de comentário -->
+          <form method="POST" action="#comentarios" class="comments-form" id="form-comentario">
+            <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>">
+            <input type="hidden" name="noticia_id" value="<?= $noticia['id'] ?>">
+
+            <div>
+              <label for="com-conteudo">Deixe seu comentário *</label>
+              <textarea id="com-conteudo" name="conteudo" rows="3" required placeholder="Compartilhe sua opinião ou reflexão sobre esta matéria..."></textarea>
+            </div>
+
+            <div class="comments-form__row">
+              <div>
+                <label for="com-nome">Nome *</label>
+                <input type="text" id="com-nome" name="nome_autor" required placeholder="Ex: Júlia Medeiros">
               </div>
-            <?php endforeach; ?>
-          </div>
-        <?php else: ?>
-          <p class="text-xs text-gray-500">Nenhuma outra reportagem cadastrada nesta editoria.</p>
-        <?php endif; ?>
-      </div>
+              <div>
+                <label for="com-turma">Turma / Série</label>
+                <input type="text" id="com-turma" name="turma_autor" placeholder="Ex: 2º ano A">
+              </div>
+            </div>
 
-      <!-- Convite Editorial -->
-      <div class="editorial-card p-6 bg-[#0f4c5c] text-white shadow-sm">
-        <span class="editorial-badge badge-crimson text-[9px] mb-2">CANAL ABERTO</span>
-        <h4 class="text-lg font-headline font-bold text-white mb-2">Participe de O Farol</h4>
-        <p class="text-xs text-teal-100 mb-4 leading-relaxed font-sans">
-          Envie ideias de pautas, coberturas fotográficas ou artigos opinativos sobre sua turma.
-        </p>
-        <a href="<?= BASE_URL ?>/enviar-pauta.php" class="btn-editorial-primary w-full text-center block text-xs">
-          Enviar Pauta Estudantil
-        </a>
-      </div>
+            <div>
+              <label for="com-email">E-mail institucional *</label>
+              <input type="email" id="com-email" name="email_autor" required placeholder="aluno@sescsenac.edu.br">
+            </div>
 
+            <div class="comments-form__foot">
+              <span class="comments-form__hint">Sujeito à moderação editorial.</span>
+              <button type="submit" name="enviar_comentario" value="1" class="comments-form__submit" id="btn-enviar-comentario">
+                Publicar
+              </button>
+            </div>
+          </form>
+
+          <!-- Lista de comentários -->
+          <?php if (!empty($comentarios)): ?>
+            <div class="comments-list">
+              <?php foreach ($comentarios as $c):
+                $iniCom = mb_strtoupper(mb_substr((string)$c['nome_autor'], 0, 1, 'UTF-8'), 'UTF-8');
+              ?>
+                <div class="comment-item">
+                  <div class="comment-item__head">
+                    <div class="comment-item__user">
+                      <span class="comment-item__avatar" aria-hidden="true"><?= e($iniCom) ?></span>
+                      <div>
+                        <div class="comment-item__name"><?= e($c['nome_autor']) ?></div>
+                        <?php if (!empty($c['turma_autor'])): ?>
+                          <span class="comment-item__tag"><?= e($c['turma_autor']) ?></span>
+                        <?php endif; ?>
+                      </div>
+                    </div>
+                    <time class="comment-item__date" datetime="<?= date('Y-m-d\TH:i', strtotime($c['criado_em'])) ?>">
+                      <?= date('d/m/Y · H:i', strtotime($c['criado_em'])) ?>
+                    </time>
+                  </div>
+                  <p class="comment-item__body"><?= nl2br(e($c['conteudo'])) ?></p>
+                </div>
+              <?php endforeach; ?>
+            </div>
+          <?php else: ?>
+            <div class="comments-empty">
+              <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
+              <p>Nenhum comentário ainda</p>
+              <span>Seja o primeiro a compartilhar sua opinião sobre esta reportagem.</span>
+            </div>
+          <?php endif; ?>
+
+        </div>
+      </div>
     </aside>
 
   </div>
 </main>
+
+<script>
+(function () {
+  var form = document.getElementById('form-comentario');
+  var btn  = document.getElementById('btn-enviar-comentario');
+  if (form && btn) {
+    form.addEventListener('submit', function () {
+      btn.disabled = true;
+      btn.textContent = 'Enviando...';
+    });
+  }
+})();
+</script>
 
 <?php require_once __DIR__ . '/includes/footer.php'; ?>
