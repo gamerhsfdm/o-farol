@@ -16,7 +16,7 @@ if ($noticia_id <= 0 || !$pdo) {
     exit;
 }
 
-$stmtN = $pdo->prepare("SELECT id, titulo, subtitulo, conteudo, imagem_capa, slug FROM noticias WHERE id = ?");
+$stmtN = $pdo->prepare("SELECT id, titulo, subtitulo, conteudo, imagem_capa, slug, criado_por, status FROM noticias WHERE id = ?");
 $stmtN->execute([$noticia_id]);
 $noticia = $stmtN->fetch();
 
@@ -26,8 +26,15 @@ if (!$noticia) {
     exit;
 }
 
+if (!can_view_noticia($noticia)) {
+    negar_acesso(false, 'Você só pode ver o histórico das suas próprias matérias.');
+}
+
 // Ação de restauração de versão antiga
 if (isset($_POST['acao']) && $_POST['acao'] === 'restaurar') {
+    if (!can_edit_noticia($noticia)) {
+        negar_acesso(false, 'Você não tem permissão para restaurar versões desta matéria.');
+    }
     if (verify_csrf($_POST['csrf_token'] ?? '')) {
         $versao_id = (int)($_POST['versao_id'] ?? 0);
         $stmtV = $pdo->prepare("SELECT * FROM noticia_versoes WHERE id = ? AND noticia_id = ?");
@@ -41,7 +48,7 @@ if (isset($_POST['acao']) && $_POST['acao'] === 'restaurar') {
                 $stmtMax->execute([$noticia_id]);
                 $nextVer = (int)$stmtMax->fetchColumn();
                 $uid = $_SESSION['usuario_id'] ?? null;
-                $stmtSaveCurrent = $pdo->prepare("INSERT INTO noticia_versoes (noticia_id, usuario_id, titulo, subtitulo, conteudo, imagem_capa, versao, motivo_alteracao, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, 'Backup antes de restaurar #' || ?, NOW())");
+                $stmtSaveCurrent = $pdo->prepare("INSERT INTO noticia_versoes (noticia_id, usuario_id, titulo, subtitulo, conteudo, imagem_capa, versao, motivo_alteracao, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, CONCAT('Backup antes de restaurar #', ?), NOW())");
                 $stmtSaveCurrent->execute([$noticia_id, $uid, $noticia['titulo'], $noticia['subtitulo'], $noticia['conteudo'], $noticia['imagem_capa'], $nextVer, (string)$versao_recuperada['versao']]);
             } catch (Exception $eBkp) {}
 

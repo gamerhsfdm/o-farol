@@ -9,23 +9,23 @@
   align-items: center;
   gap: 5px;
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   line-height: 1;
-  color: var(--brand, #0e3a4b);
-  background: transparent;
-  border: 1.5px solid var(--brand, #0e3a4b);
-  border-radius: 20px;
+  color: var(--ink-2, #3d3c38);
+  background: var(--surface, #fff);
+  border: 1px solid var(--line-2, #d4d2ca);
+  border-radius: var(--r, 6px);
   cursor: pointer;
-  transition: background .15s, color .15s, box-shadow .15s;
+  transition: background .12s, color .12s, border-color .12s;
   white-space: nowrap;
   vertical-align: middle;
   letter-spacing: 0.01em;
 }
 .ai-btn:hover {
-  background: var(--brand, #0e3a4b);
+  background: var(--ink, #141413);
+  border-color: var(--ink, #141413);
   color: #fff;
-  box-shadow: 0 2px 8px rgba(14,58,75,.18);
 }
 .ai-btn .ai-btn__spark {
   font-size: 14px;
@@ -73,9 +73,10 @@
   max-height: 92vh;
 }
 #modal-ai-assistant .modal__head {
-  background: linear-gradient(135deg, var(--brand, #0e3a4b) 0%, #1a5f7a 100%);
+  background: var(--ink, #141413);
   color: #fff;
-  border-radius: var(--r, 8px) var(--r, 8px) 0 0;
+  border-bottom: 1px solid #262523;
+  border-radius: var(--r-lg, 8px) var(--r-lg, 8px) 0 0;
 }
 #modal-ai-assistant .modal__title {
   color: #fff;

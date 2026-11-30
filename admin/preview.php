@@ -97,6 +97,9 @@ elseif (isset($_GET['id']) && (int)$_GET['id'] > 0 && $pdo) {
                                WHERE n.id = ?");
         $stmt->execute([$id]);
         $row = $stmt->fetch();
+        if ($row && !can_view_noticia($row)) {
+            negar_acesso(false, 'Você só pode pré-visualizar as suas próprias matérias.');
+        }
         if ($row) {
             $noticia = array_merge($noticia, $row);
 

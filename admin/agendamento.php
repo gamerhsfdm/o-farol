@@ -21,16 +21,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['agendar_noticia'])) {
         $noticia_id = (int)($_POST['noticia_id'] ?? 0);
         $data_agendada = trim($_POST['agendado_para'] ?? '');
 
+        $ts_agenda = $data_agendada !== '' ? strtotime($data_agendada) : false;
+
         if ($noticia_id <= 0 || empty($data_agendada)) {
             $erro = "Selecione a notícia e informe a data/hora para publicação.";
+        } elseif ($ts_agenda === false) {
+            $erro = "Data e hora inválidas.";
+        } elseif ($ts_agenda <= time()) {
+            $erro = "Escolha uma data e hora futuras para agendar a publicação.";
         } elseif ($pdo) {
             try {
-                $stmt = $pdo->prepare("UPDATE noticias SET status = 'agendado', agendado_para = ?, atualizado_em = NOW() WHERE id = ?");
-                $stmt->execute([$data_agendada, $noticia_id]);
-                log_audit('agendar_noticia', 'noticias', $noticia_id, "Notícia agendada para {$data_agendada}");
-                $mensagem = "Publicação programada com sucesso!";
+                $data_sql = date('Y-m-d H:i:s', $ts_agenda);
+                $pdo->prepare("UPDATE noticias SET agendado_para = ? WHERE id = ?")->execute([$data_sql, $noticia_id]);
+                // Passa pelas permissões e pelo checklist de publicação
+                $res = farol_mudar_status($pdo, $noticia_id, 'agendado', false);
+                if ($res['ok']) {
+                    log_audit('agendar_noticia', 'noticias', $noticia_id, "Notícia agendada para {$data_sql}");
+                    $mensagem = "Publicação programada com sucesso!";
+                } else {
+                    $pdo->prepare("UPDATE noticias SET agendado_para = NULL WHERE id = ? AND status <> 'agendado'")->execute([$noticia_id]);
+                    $erro = ($res['erro'] ?? 'Não foi possível agendar.') . (!empty($res['pode_forcar']) ? ' Resolva as pendências no editor (a chefia pode ignorá-las por lá).' : '');
+                }
             } catch (Exception $e) {
-                $erro = "Erro ao agendar notícia: " . $e->getMessage();
+                $erro = farol_erro_seguro($e, "Não foi possível agendar a notícia.");
             }
         }
     }
@@ -43,12 +56,15 @@ if (isset($_GET['cancelar_id']) && $pdo) {
     } else {
         try {
             $cancId = (int)$_GET['cancelar_id'];
-            $stmt = $pdo->prepare("UPDATE noticias SET status = 'rascunho', agendado_para = NULL, atualizado_em = NOW() WHERE id = ?");
-            $stmt->execute([$cancId]);
-            log_audit('cancelar_agendamento', 'noticias', $cancId, "Agendamento cancelado; retornou a rascunho");
-            $mensagem = "Agendamento cancelado. A matéria retornou para rascunho.";
+            $res = farol_mudar_status($pdo, $cancId, 'rascunho', false);
+            if ($res['ok']) {
+                log_audit('cancelar_agendamento', 'noticias', $cancId, "Agendamento cancelado; retornou a rascunho");
+                $mensagem = "Agendamento cancelado. A matéria retornou para rascunho.";
+            } else {
+                $erro = $res['erro'] ?? 'Não foi possível cancelar o agendamento.';
+            }
         } catch (Exception $e) {
-            $erro = "Erro ao cancelar agendamento: " . $e->getMessage();
+            $erro = farol_erro_seguro($e, "Não foi possível cancelar o agendamento.");
         }
     }
 }
@@ -71,7 +87,7 @@ if ($pdo) {
         $stmtEl = $pdo->query("SELECT id, titulo FROM noticias WHERE status IN ('rascunho', 'revisao', 'aprovado') ORDER BY id DESC LIMIT 50");
         $elegiveis = $stmtEl->fetchAll();
     } catch (Exception $e) {
-        $erro_carga = $e->getMessage();
+        $erro_carga = farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');
     }
 }
 ?>
@@ -102,10 +118,17 @@ if ($pdo) {
           </tr>
         </thead>
         <tbody>
-          <?php foreach ($agendadas as $ag): ?>
+          <?php
+          $meses_ag = ['', 'JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
+          foreach ($agendadas as $ag):
+            $ts_ag = !empty($ag['agendado_para']) ? strtotime((string)$ag['agendado_para']) : false;
+          ?>
             <tr>
               <td>
                 <div class="cell">
+                  <?php if ($ts_ag): ?>
+                    <div class="date-chip"><b><?= date('d', $ts_ag) ?></b><span><?= $meses_ag[(int)date('n', $ts_ag)] ?></span></div>
+                  <?php endif; ?>
                   <div style="min-width:0">
                     <a href="<?= BASE_URL ?>/admin/editor.php?id=<?= (int)$ag['id'] ?>" class="cell__title clamp-2"><?= e($ag['titulo']) ?></a>
                     <div class="cell__meta truncate-1">/noticia/<?= e($ag['slug']) ?></div>
@@ -116,8 +139,8 @@ if ($pdo) {
               <td class="t-nowrap">
                 <div class="cell"><span class="avatar avatar--sm avatar--soft"><?= e(ui_initials($ag['autor_nome'])) ?></span><?= e($ag['autor_nome']) ?></div>
               </td>
-              <td class="t-nowrap strong">
-                <?= !empty($ag['agendado_para']) ? date('d/m/Y \à\s H:i', strtotime($ag['agendado_para'])) : '—' ?>
+              <td class="t-nowrap strong" style="font-variant-numeric:tabular-nums">
+                <?= $ts_ag ? date('d/m/Y · H:i', $ts_ag) : '—' ?>
               </td>
               <td><?= ui_news_status('agendado') ?></td>
               <td class="t-right t-nowrap">

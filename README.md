@@ -23,6 +23,37 @@ Sistema completo de jornal escolar digital com portal público de credibilidade 
 ## 2. Acesso ao Painel Administrativo CMS
 
 - **URL de Login:** `http://localhost/o-farol/admin/index.php`
+- **Usuário inicial:** `admin@ofarol.sescsenac.edu.br` — a senha provisória está no próprio `database.sql` (hash) e **o painel obriga a troca no primeiro login**. Se esquecer a senha, use o script de linha de comando (não existe mais página web de reset):
+  ```bash
+  php cron/resetar-senha.php admin@ofarol.sescsenac.edu.br "NovaSenha123"
+  ```
+- **Arquivo `.env`:** copie `.env.example` para `.env` e preencha (chave do Gemini, `APP_DEBUG=false` em produção). O `.env` nunca deve ser enviado ao Git nem compartilhado.
+- **Atualizando um projeto já em uso:** basta copiar os arquivos por cima e abrir o painel uma vez. A estrutura do banco é atualizada automaticamente (`includes/schema.php`). Quem preferir pode rodar manualmente `database/migrations/2026-11-29_seguranca_analytics_kanban_pautas_auditoria.sql`.
+
+### Papéis e permissões
+
+| Recurso | Colaborador | Editor | Editor-chefe | Admin |
+|---|:-:|:-:|:-:|:-:|
+| Criar matérias / editar **as próprias** (rascunho e revisão) | ✔ | ✔ | ✔ | ✔ |
+| Ver e editar matérias de todos | — | ✔ | ✔ | ✔ |
+| Enviar para revisão | ✔ | ✔ | ✔ | ✔ |
+| Agendar / publicar / arquivar | — | ✔ | ✔ | ✔ |
+| Aprovar matérias, excluir, categorias, página inicial | — | — | ✔ | ✔ |
+| Autores, enquetes, pautas (gestão), comentários, edições, agendamento, audiência | — | ✔ | ✔ | ✔ |
+| Ignorar o checklist de publicação (fica na auditoria) | — | — | ✔ | ✔ |
+| Equipe, aprovação de cadastros, auditoria | — | — | ✔ | ✔ |
+| Configurações, backup e saúde do sistema | — | — | — | ✔ |
+
+Cadastro de novos membros (Configurações → *Acesso e fluxo editorial*): **aprovação pela coordenação** (padrão), **código de convite** ou **fechado**. Contas novas sempre entram como colaborador.
+
+### Agendador e backups (recomendado no servidor)
+
+```cron
+* * * * *  php /caminho/o-farol/cron/publicar-agendadas.php     # publica matérias agendadas
+0 3 * * *  php /caminho/o-farol/cron/backup.php                 # backup diário do banco
+0 4 * * 0  php /caminho/o-farol/cron/backup.php completo        # domingo: banco + uploads
+```
+Sem o cron, as matérias agendadas ainda são publicadas quando alguém abre a página inicial. Acionar pela web é opcional e exige `CRON_SECRET` no `.env`.
 
 ---
 
@@ -56,6 +87,17 @@ Sistema completo de jornal escolar digital com portal público de credibilidade 
 - **Listagem Otimizada de Notícias:** Miniaturas de capa, badges de pendências editoriais, ações em lote (publicar, enviar para revisão, arquivar, excluir), ordenação rápida, paginação e ação de duplicar notícia como novo rascunho.
 - **Publicação Automática de Agendadas:** Script CLI/cron (`cron/publicar-agendadas.php`) e rotina de fallback leve na capa do portal.
 - **Galeria de Imagens com Lightbox & Compartilhamento Social:** Modal lightbox nativo na matéria e na capa, botões diretos para WhatsApp, X (Twitter), cópia de link e estilo de impressão limpa / exportação para PDF (`@media print`).
+
+### 3.3. Novidades da versão 5 (painel)
+
+- **Segurança:** matriz de permissões por papel aplicada em todas as páginas e APIs; cadastro com aprovação/convite; bloqueio de conta após 5 tentativas inválidas e limite por IP; sessão renovada no login, expiração por inatividade e revalidação da conta; política de senha (8+ caracteres com letras e números); proteção do último administrador; upload de imagens validado pelo tipo real; erros técnicos só no log do servidor; pastas internas e `uploads/` protegidas no `.htaccess`.
+- **Audiência (`Audiência`):** visualizações **únicas** (1 leitor por matéria por dia), sem robôs nem equipe logada; origem (WhatsApp, Instagram, buscadores…), dispositivo, matérias e categorias mais lidas, termos mais buscados e buscas sem resultado. Guarda apenas um hash do visitante, nunca o IP.
+- **Quadro editorial (Kanban):** cartões por etapa com arrastar-e-soltar (ou seletor no celular), filtros por autor e categoria, selo do checklist e aviso de notas em aberto.
+- **Checklist de publicação:** itens obrigatórios (título, texto, categoria, autor, orientador, crédito da capa, notas resolvidas) bloqueiam aprovar/agendar/publicar no editor, no Kanban, em lote e no agendamento; itens recomendados apenas avisam. A chefia pode ignorar com registro na auditoria; o bloqueio pode ser desligado em Configurações.
+- **Pautas como mini-CRM:** funil nova → em análise → atribuída → em produção → publicada, com responsável, prazo, prioridade e orientações; colaboradores veem só as pautas atribuídas a eles; prazos vencidos aparecem nas notificações; a pauta vira rascunho já no nome do responsável.
+- **Auditoria:** linha do tempo filtrável (usuário, ação, IP, período, texto), atalho de eventos de segurança, paginação e exportação CSV.
+- **Backup e saúde:** dump SQL em PHP puro (`.sql.gz`) ou backup completo com uploads (`.zip`), retenção configurável, download protegido e painel de saúde (PHP, extensões, disco, cron, HTTPS, backup).
+
 
 ---
 

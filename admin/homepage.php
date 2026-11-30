@@ -38,7 +38,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_homepage'])) {
             }
             $mensagem = "Estrutura da página inicial atualizada e publicada com sucesso!";
         } catch (Exception $e) {
-            $erro = "Erro ao salvar configurações: " . $e->getMessage();
+            $erro = farol_erro_seguro($e, "Erro ao salvar configurações.");
         }
     } else {
         $mensagem = "Alterações registradas com sucesso no modo demonstração!";

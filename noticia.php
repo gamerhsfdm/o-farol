@@ -29,18 +29,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['enviar_comentario']))
         $turma = trim($_POST['turma_autor'] ?? '');
         $conteudo = trim($_POST['conteudo'] ?? '');
 
+        $nome = mb_substr($nome, 0, 120); $turma = mb_substr($turma, 0, 100); $conteudo = mb_substr($conteudo, 0, 2000);
         if (empty($nome) || empty($email) || empty($conteudo)) {
             $erro_comentario = "Preencha seu nome, e-mail e o comentário.";
         } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $erro_comentario = "Informe um e-mail válido.";
+        } elseif (farol_contar_eventos_ip('comentario_publico', 10) >= 5) {
+            $erro_comentario = "Você enviou muitos comentários em pouco tempo. Aguarde alguns minutos e tente de novo.";
         } elseif ($pdo && $noticia_id > 0) {
             try {
                 // Cria tabela caso ainda não exista no MySQL local
                 $stmtCom = $pdo->prepare("INSERT INTO comentarios (noticia_id, nome_autor, email_autor, turma_autor, conteudo, status, criado_em) VALUES (?, ?, ?, ?, ?, 'pendente', NOW())");
                 $stmtCom->execute([$noticia_id, $nome, $email, $turma, $conteudo]);
-                $mensagem_comentario = "Seu comentário foi publicado com sucesso!";
+                log_audit('comentario_publico', 'comentarios', (int)$pdo->lastInsertId(), 'Comentário enviado pelo portal (aguardando moderação)');
+                $mensagem_comentario = "Recebemos seu comentário! Ele aparecerá na matéria assim que a redação aprovar.";
             } catch (Exception $e) {
-                $erro_comentario = "Erro ao registrar comentário: " . $e->getMessage();
+                $erro_comentario = farol_erro_seguro($e, "Não foi possível registrar o comentário agora.");
             }
         } else {
             $mensagem_comentario = "Comentário registrado com sucesso!";
@@ -59,10 +63,16 @@ if ($pdo && !empty($slug)) {
         $stmt->execute([$slug, $can_preview]);
         $noticia = $stmt->fetch();
 
+        // Matérias não publicadas só aparecem para quem pode vê-las no painel
+        if ($noticia && $noticia['status'] !== 'publicado' && !can_view_noticia($noticia)) {
+            $noticia = false;
+        }
+
         if ($noticia) {
-            // Contabiliza visualização
-            $stmtView = $pdo->prepare("UPDATE noticias SET visualizacoes = visualizacoes + 1 WHERE id = ?");
-            $stmtView->execute([$noticia['id']]);
+            // Visualização única por leitor/dia (ignora bots, pré-carregamentos e a equipe logada)
+            if ($noticia['status'] === 'publicado') {
+                farol_registrar_visualizacao($pdo, (int)$noticia['id']);
+            }
 
             // Autores
             $stmtA = $pdo->prepare("SELECT a.* FROM autores a 

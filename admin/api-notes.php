@@ -23,6 +23,14 @@ if ($noticia_id <= 0) {
     exit;
 }
 
+// Só quem pode ver a matéria enxerga e comenta as notas dela
+$stAcesso = $pdo->prepare("SELECT criado_por, status FROM noticias WHERE id = ?");
+$stAcesso->execute([$noticia_id]);
+$rowAcesso = $stAcesso->fetch();
+if (!$rowAcesso || !can_view_noticia($rowAcesso)) {
+    negar_acesso(true, 'Você não tem acesso às notas desta matéria.');
+}
+
 // 1. Listar notas da notícia
 if ($action === 'list') {
     try {
@@ -36,7 +44,7 @@ if ($action === 'list') {
 
         echo json_encode(['sucesso' => true, 'notas' => $notas]);
     } catch (Exception $e) {
-        echo json_encode(['sucesso' => false, 'erro' => $e->getMessage()]);
+        echo json_encode(['sucesso' => false, 'erro' => farol_erro_seguro($e, 'Falha interna. Tente novamente.')]);
     }
     exit;
 }
@@ -73,7 +81,7 @@ if ($action === 'add' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             ]
         ]);
     } catch (Exception $e) {
-        echo json_encode(['sucesso' => false, 'erro' => $e->getMessage()]);
+        echo json_encode(['sucesso' => false, 'erro' => farol_erro_seguro($e, 'Falha interna. Tente novamente.')]);
     }
     exit;
 }
@@ -92,7 +100,7 @@ if ($action === 'toggle' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
         echo json_encode(['sucesso' => true]);
     } catch (Exception $e) {
-        echo json_encode(['sucesso' => false, 'erro' => $e->getMessage()]);
+        echo json_encode(['sucesso' => false, 'erro' => farol_erro_seguro($e, 'Falha interna. Tente novamente.')]);
     }
     exit;
 }

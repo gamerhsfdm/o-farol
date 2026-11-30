@@ -22,7 +22,7 @@ if ($pdo) {
         $stmtCat = $pdo->query("SELECT id, nome, slug FROM categorias WHERE ativo = 1 ORDER BY nome ASC");
         $lista_categorias = $stmtCat->fetchAll();
     } catch (Exception $e) {
-        $erro_carga = $erro_carga ?: $e->getMessage();
+        $erro_carga = $erro_carga ?: farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');
     }
 }
 
@@ -33,7 +33,7 @@ if ($pdo) {
         $stmtAut = $pdo->query("SELECT id, nome, cargo, turma FROM autores WHERE ativo = 1 ORDER BY nome ASC");
         $lista_autores = $stmtAut->fetchAll();
     } catch (Exception $e) {
-        $erro_carga = $erro_carga ?: $e->getMessage();
+        $erro_carga = $erro_carga ?: farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');
     }
 }
 
@@ -92,6 +92,10 @@ if ($id > 0 && $pdo) {
         $stmtNot = $pdo->prepare("SELECT n.*, c.nome as categoria_nome FROM noticias n JOIN categorias c ON n.categoria_id = c.id WHERE n.id = ?");
         $stmtNot->execute([$id]);
         $bdNot = $stmtNot->fetch();
+        if ($bdNot && !can_edit_noticia($bdNot)) {
+            header('Location: ' . BASE_URL . '/admin/noticias.php?erro=' . urlencode('Você só pode editar as suas próprias matérias enquanto estiverem em rascunho ou revisão.'));
+            exit;
+        }
         if ($bdNot) {
             $noticia = array_merge($noticia, $bdNot);
             // Autores vinculados à reportagem (N:N)
@@ -108,9 +112,22 @@ if ($id > 0 && $pdo) {
             $id = 0;
         }
     } catch (Exception $e) {
-        $erro_carga = $erro_carga ?: $e->getMessage();
+        $erro_carga = $erro_carga ?: farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');
     }
 }
+
+// Notas editoriais em aberto (entram no checklist de publicação)
+$notas_abertas = 0;
+if ($id > 0 && $pdo) {
+    try {
+        $stN = $pdo->prepare("SELECT COUNT(*) FROM noticia_notas WHERE noticia_id = ? AND status_resolvido = 0");
+        $stN->execute([$id]);
+        $notas_abertas = (int)$stN->fetchColumn();
+    } catch (Exception $e) {
+        $notas_abertas = 0;
+    }
+}
+$status_atual_bd = (string)($noticia['status'] ?? 'rascunho');
 
 // Processar Salvamento via POST
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
@@ -158,11 +175,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
     $imagem_capa = trim($_POST['imagem_capa'] ?? '');
     $tempo_leitura = (int)($_POST['tempo_leitura'] ?? 5);
 
+    $forcar_checklist = ($_POST['forcar_checklist'] ?? '') === '1';
+    $aviso_checklist = '';
+
     if (empty($titulo)) {
         $erro = "O título da reportagem não pode ficar em branco.";
+    } elseif (!can_set_status($status_novo)) {
+        $erro = "Seu papel não permite colocar a matéria no status \"" . farol_rotulo_status($status_novo) . "\".";
     } else {
         if ($pdo) {
             try {
+                // Checklist de publicação: se houver pendências obrigatórias, o texto é salvo mas o status não avança
+                $av = farol_avaliar_transicao([
+                    'titulo' => $titulo, 'subtitulo' => $subtitulo, 'conteudo' => $conteudo,
+                    'categoria_id' => $categoria_id, 'imagem_capa' => $imagem_capa, 'legenda_capa' => $legenda_capa,
+                    'credito_foto' => $credito_foto, 'meta_description' => $meta_description, 'meta_keywords' => $meta_keywords,
+                    'professor_orientador' => $orientador,
+                    'autores_qtd' => count(array_filter($autores_selecionados)), 'notas_abertas' => $notas_abertas,
+                ], $status_atual_bd, $status_novo, $forcar_checklist);
+                if (!$av['permitido']) {
+                    $aviso_checklist = 'Conteúdo salvo, mas o status não foi alterado. Pendências obrigatórias: ' . implode('; ', $av['bloqueios']) . '.';
+                    $status_novo = ($id > 0) ? $status_atual_bd : 'rascunho';
+                } elseif ($av['ignorado']) {
+                    log_audit('checklist_ignorado', 'noticias', $id, 'Checklist ignorado ao ir para ' . $status_novo . ': ' . implode('; ', $av['bloqueios']));
+                }
+                if ($id > 0 && $status_novo === 'agendado' && $agendado_para === null) {
+                    $aviso_checklist = 'Informe a data e a hora para agendar a publicação.';
+                    $status_novo = $status_atual_bd;
+                }
+                $slug = farol_slug_unico($pdo, $slug, $id);
                 if ($id > 0) {
                     $stmtUp = $pdo->prepare("UPDATE noticias SET categoria_id = ?, edicao_id = ?, titulo = ?, subtitulo = ?, conteudo = ?, chapeu = ?, citacao_destaque = ?, citacao_autor = ?, imagem_capa = ?, legenda_capa = ?, credito_foto = ?, posicao_homepage = ?, ordem_home = ?, meta_keywords = ?, meta_description = ?, slug = ?, tempo_leitura = ?, professor_orientador = ?, status = ?, agendado_para = ?, publicado_em = CASE WHEN ? = 'publicado' AND publicado_em IS NULL THEN NOW() ELSE publicado_em END, atualizado_em = NOW() WHERE id = ?");
                     $stmtUp->execute([
@@ -196,13 +237,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
                     log_audit('editar_noticia', 'noticias', $id, "Reportagem '{$titulo}' atualizada");
                     $mensagem = "Reportagem atualizada com sucesso como " . strtoupper($status_novo) . "!";
                 } else {
-                    $stmtIn = $pdo->prepare("INSERT INTO noticias (categoria_id, edicao_id, titulo, subtitulo, conteudo, chapeu, citacao_destaque, citacao_autor, imagem_capa, legenda_capa, credito_foto, posicao_homepage, ordem_home, meta_keywords, meta_description, slug, tempo_leitura, professor_orientador, status, agendado_para, publicado_em, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 'publicado' THEN NOW() ELSE NULL END, NOW())");
+                    $stmtIn = $pdo->prepare("INSERT INTO noticias (categoria_id, edicao_id, titulo, subtitulo, conteudo, chapeu, citacao_destaque, citacao_autor, imagem_capa, legenda_capa, credito_foto, posicao_homepage, ordem_home, meta_keywords, meta_description, slug, tempo_leitura, professor_orientador, status, agendado_para, publicado_em, criado_em, criado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 'publicado' THEN NOW() ELSE NULL END, NOW(), ?)");
                     $stmtIn->execute([
                         $categoria_id, $edicao_id, $titulo, $subtitulo, $conteudo,
                         $chapeu, $citacao_destaque, $citacao_autor, $imagem_capa,
                         $legenda_capa, $credito_foto, $posicao_homepage, $ordem_home,
                         $meta_keywords, $meta_description, $slug, $tempo_leitura,
-                        $orientador, $status_novo, $agendado_para, $status_novo
+                        $orientador, $status_novo, $agendado_para, $status_novo, user_id() ?: null
                     ]);
                     $id = (int)$pdo->lastInsertId();
                     
@@ -232,8 +273,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
                 $noticia['imagem_capa'] = $imagem_capa;
                 $noticia['slug'] = $slug;
                 $noticia['status'] = $status_novo;
+                $status_atual_bd = $status_novo;
+                $noticia['autores_ids'] = $autores_selecionados;
+                if ($aviso_checklist !== '') {
+                    $mensagem = '';
+                }
             } catch (Exception $e) {
-                $erro = "Erro ao salvar no banco: " . $e->getMessage();
+                $erro = farol_erro_seguro($e, "Não foi possível salvar a reportagem. Tente novamente.");
             }
         } else {
             $mensagem = "Reportagem salva com sucesso (modo visual/demonstração)!";
@@ -246,6 +292,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
 <form method="POST" action="" id="form-editor" data-dirty-guard>
   <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>">
   <input type="hidden" name="id" value="<?= $id ?>">
+  <input type="hidden" name="forcar_checklist" id="forcar-checklist" value="0">
 
   <!-- Barra de ações do editor -->
   <div class="editor-bar">
@@ -278,15 +325,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
       <?php endif; ?>
       <button type="submit" name="acao_salvar" value="rascunho" class="btn btn--sm"><?= ui_icon('save', 'ic--sm') ?> Salvar rascunho</button>
       <button type="submit" name="acao_salvar" value="revisao" class="btn btn--sm"><?= ui_icon('send', 'ic--sm') ?> Enviar p/ revisão</button>
-      <?php if (in_array($_SESSION['usuario_papel'] ?? 'editor', ['admin', 'editor_chefe'], true)): ?>
+      <?php if (can('noticias.aprovar')): ?>
         <button type="submit" name="acao_salvar" value="aprovado" class="btn btn--sm" style="background:#0284c7;color:#fff"><?= ui_icon('check', 'ic--sm') ?> Aprovar</button>
       <?php endif; ?>
-      <button type="submit" name="acao_salvar" value="publicar" class="btn btn--primary btn--sm">Publicar</button>
-      <button type="submit" name="acao_salvar" value="arquivar" class="btn btn--ghost btn--sm" onclick="return confirm('Deseja arquivar esta notícia? Ela sairá do ar.');">Arquivar</button>
+      <?php if (can('noticias.publicar')): ?>
+        <button type="submit" name="acao_salvar" value="publicar" class="btn btn--primary btn--sm">Publicar</button>
+      <?php endif; ?>
+      <?php if (can('noticias.arquivar')): ?>
+        <button type="submit" name="acao_salvar" value="arquivar" class="btn btn--ghost btn--sm" onclick="return confirm('Deseja arquivar esta notícia? Ela sairá do ar.');">Arquivar</button>
+      <?php endif; ?>
     </div>
   </div>
 
-  <?= ui_alerts($mensagem, $erro) ?>
+  <?= ui_alerts($mensagem, $erro, $aviso_checklist ?? '') ?>
   <?php if ($erro_carga !== ''): ?><?= ui_load_error($erro_carga) ?><?php endif; ?>
   <?php if ($pdo && empty($lista_categorias) && $erro_carga === ''): ?>
     <?= ui_alerts('', '', 'Nenhuma categoria ativa encontrada. Cadastre uma categoria antes de salvar a reportagem.') ?>
@@ -405,6 +456,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
     <!-- Painel lateral com Seções Recolhíveis (Accordion) -->
     <div class="card" id="painel-lateral-editor" style="padding:0;overflow:hidden">
       
+      <!-- 0. CHECKLIST DE PUBLICAÇÃO -->
+      <details class="side-details" open>
+        <summary>Checklist de publicação <span id="checklist-resumo" class="badge" style="margin-left:6px"></span></summary>
+        <div class="side-details-content">
+          <ul id="checklist-lista" style="list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:12.5px"></ul>
+          <span class="hint" style="margin-top:8px;display:block"><?= farol_checklist_bloqueia() ? 'Itens obrigatórios bloqueiam aprovar, agendar e publicar.' : 'O bloqueio por checklist está desligado nas configurações: itens obrigatórios apenas avisam.' ?></span>
+        </div>
+      </details>
+
       <!-- 1. PUBLICAÇÃO BÁSICA & EDIÇÃO -->
       <details class="side-details" open>
         <summary>Publicação &amp; Edição</summary>
@@ -998,31 +1058,75 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
   }
 
   // 9. Avisos de Pendências de Publicação
+  var CHECK_NOTAS_ABERTAS = <?= (int)$notas_abertas ?>;
+  var CHECK_BLOQUEIA = <?= farol_checklist_bloqueia() ? 'true' : 'false' ?>;
+  var CHECK_PODE_FORCAR = <?= can('checklist.ignorar') ? 'true' : 'false' ?>;
+  var checklistBloqueios = [];
+
+  function checklistPalavras(html) {
+    var t = (html || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').trim();
+    return t === '' ? 0 : t.split(/\s+/).length;
+  }
+
+  function avaliarChecklist() {
+    function val(n) { var el = form.querySelector('[name="' + n + '"]'); return el ? (el.value || '').trim() : ''; }
+    var titulo = val('titulo'), capa = val('imagem_capa'), meta = val('meta_description').length;
+    var palavras = checklistPalavras((form.querySelector('[name="conteudo"]') || {}).value);
+    var autores = form.querySelectorAll('input[name="autores_ids[]"]:checked').length;
+    var temCapa = capa !== '';
+    return [
+      ['obrigatorio', titulo.length >= 10, 'Título com pelo menos 10 caracteres'],
+      ['obrigatorio', palavras >= 50, 'Texto com pelo menos 50 palavras (' + palavras + ')'],
+      ['obrigatorio', parseInt(val('categoria_id') || '0', 10) > 0, 'Categoria definida'],
+      ['obrigatorio', autores >= 1, 'Pelo menos um autor discente'],
+      ['obrigatorio', val('professor_orientador') !== '', 'Professor orientador informado'],
+      ['obrigatorio', !temCapa || val('credito_foto') !== '', 'Crédito da foto de capa'],
+      ['obrigatorio', CHECK_NOTAS_ABERTAS === 0, 'Notas editoriais resolvidas' + (CHECK_NOTAS_ABERTAS ? ' (' + CHECK_NOTAS_ABERTAS + ' em aberto)' : '')],
+      ['recomendado', temCapa, 'Imagem de capa'],
+      ['recomendado', !temCapa || val('legenda_capa') !== '', 'Legenda / descrição da capa'],
+      ['recomendado', val('subtitulo') !== '', 'Subtítulo (linha fina)'],
+      ['recomendado', titulo.length <= 110, 'Título com até 110 caracteres'],
+      ['recomendado', meta >= 50 && meta <= 180, 'Descrição para buscas (50 a 180 caracteres)'],
+      ['recomendado', val('meta_keywords') !== '', 'Palavras-chave']
+    ];
+  }
+
   function checkEditorialWarnings() {
-    var tit = (form.querySelector('[name=titulo]')?.value || '').trim();
-    var sub = (form.querySelector('[name=subtitulo]')?.value || '').trim();
-    var capa = (form.querySelector('[name=imagem_capa]')?.value || '').trim();
-    var aut = (form.querySelector('[name=autor_id]')?.value || '');
-
+    var itens = avaliarChecklist();
+    var lista = document.getElementById('checklist-lista');
+    var resumo = document.getElementById('checklist-resumo');
     var box = document.getElementById('box-avisos-pendencias');
-    var lista = document.getElementById('pendencias-lista');
-    if (!box || !lista) return;
-
-    var warnings = [];
-    if (!capa) warnings.push('Sem imagem de capa');
-    if (!sub) warnings.push('Sem subtítulo');
-    if (sub.length > 220) warnings.push('Subtítulo longo demais (' + sub.length + ' / 220 carac.)');
-    if (tit.length > 110) warnings.push('Título longo demais (' + tit.length + ' / 110 carac.)');
-    if (!aut || aut === '0') warnings.push('Sem autor discente');
-
-    if (warnings.length > 0) {
-      box.style.display = 'flex';
-      lista.innerHTML = warnings.map(function(w){ return '<span class="warning-badge-pill">⚠️ ' + w + '</span>'; }).join('');
-    } else {
-      box.style.display = 'none';
-      lista.innerHTML = '';
+    var pend = document.getElementById('pendencias-lista');
+    var ok = 0, html = '';
+    checklistBloqueios = [];
+    itens.forEach(function (i) {
+      if (i[1]) { ok++; } else if (i[0] === 'obrigatorio') { checklistBloqueios.push(i[2]); }
+      var cor = i[1] ? '#15803d' : (i[0] === 'obrigatorio' ? '#b91c1c' : '#b45309');
+      var marca = i[1] ? '✓' : (i[0] === 'obrigatorio' ? '✕' : '!');
+      html += '<li style="display:flex;gap:8px;align-items:flex-start;color:' + (i[1] ? 'inherit' : cor) + '"><span style="font-weight:700;color:' + cor + ';width:14px;flex:none">' + marca + '</span><span>' + i[2] + (i[1] ? '' : (i[0] === 'obrigatorio' ? ' <em style="opacity:.7">(obrigatório)</em>' : '')) + '</span></li>';
+    });
+    if (lista) { lista.innerHTML = html; }
+    if (resumo) { resumo.textContent = ok + '/' + itens.length; resumo.className = 'badge ' + (checklistBloqueios.length ? 'badge--bad' : 'badge--ok'); }
+    if (box && pend) {
+      if (checklistBloqueios.length) {
+        box.style.display = 'flex';
+        pend.innerHTML = checklistBloqueios.map(function (w) { return '<span class="warning-badge-pill">⚠️ ' + w + '</span>'; }).join('');
+      } else { box.style.display = 'none'; pend.innerHTML = ''; }
     }
   }
+
+  // Ao aprovar/agendar/publicar com pendências: a chefia pode ignorar; os demais salvam sem avançar o status
+  form.addEventListener('submit', function (ev) {
+    var sub = ev.submitter ? ev.submitter.value : '';
+    if (['publicar', 'aprovado', 'agendado'].indexOf(sub) === -1) { return; }
+    checkEditorialWarnings();
+    if (!CHECK_BLOQUEIA || checklistBloqueios.length === 0) { return; }
+    if (CHECK_PODE_FORCAR) {
+      if (confirm('Há pendências obrigatórias:\n\n- ' + checklistBloqueios.join('\n- ') + '\n\nDeseja continuar mesmo assim? Isso ficará registrado na auditoria.')) {
+        document.getElementById('forcar-checklist').value = '1';
+      } else { ev.preventDefault(); }
+    }
+  });
 
   // Ouvintes de digitação para disparar preview
   ['input', 'change'].forEach(function(evt){

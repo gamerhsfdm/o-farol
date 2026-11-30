@@ -17,7 +17,15 @@ Options -Indexes
 # Página de Erro 404 personalizada
 ErrorDocument 404 /o-farol/404.php
 
-# Arquivos operacionais e documentação não devem ser servidos pela web.
-<FilesMatch "^(?:database\.sql|credenciais\.txt|README(?:\.md)?)$">
+# Arquivos operacionais, de configuração e documentação não devem ser servidos pela web.
+<FilesMatch "(^\.|\.(sql|md|json|lock|log|sh|bak|ini|example|toml|dist)$|^(?:tailwind\.config\.js|README)$)">
     Require all denied
 </FilesMatch>
+
+# Cabeçalhos de segurança (reforço; o PHP também envia os principais)
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+</IfModule>
