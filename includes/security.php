@@ -192,7 +192,6 @@ function farol_slug_unico(PDO $pdo, string $slug, int $ignorar_id = 0): string
         }
     }
 }
-<<<<<<< HEAD
 
 
 /** Data/hora curta em pt-BR (d/m/Y H:i) para respostas JSON que não carregam o admin/ui.php. */
@@ -201,5 +200,3 @@ function ui_date_simple(string $datetime): string
     $ts = strtotime($datetime);
     return $ts === false ? '' : date('d/m/Y H:i', $ts);
 }
-=======
->>>>>>> aaabe057671568eecc531b089d24084a58b15884

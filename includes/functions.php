@@ -368,12 +368,9 @@ require_once __DIR__ . '/workflow.php';
 require_once __DIR__ . '/analytics.php';
 require_once __DIR__ . '/auditoria.php';
 require_once __DIR__ . '/backup-lib.php';
-<<<<<<< HEAD
 require_once __DIR__ . '/midia.php';
 require_once __DIR__ . '/crud.php';
 require_once __DIR__ . '/qualidade.php';
 require_once __DIR__ . '/ia.php';
-=======
->>>>>>> aaabe057671568eecc531b089d24084a58b15884
 
 farol_cabecalhos_seguranca();

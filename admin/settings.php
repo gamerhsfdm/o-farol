@@ -35,11 +35,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->execute(['registro_modo', $modo_reg]);
             $stmt->execute(['codigo_convite', mb_substr(trim((string)($_POST['codigo_convite'] ?? '')), 0, 60)]);
             $stmt->execute(['checklist_bloqueia', isset($_POST['checklist_bloqueia']) ? '1' : '0']);
-<<<<<<< HEAD
             $stmt->execute(['manual_redacao', mb_substr(trim((string)($_POST['manual_redacao'] ?? '')), 0, 4000)]);
             $stmt->execute(['glossario_redacao', mb_substr(trim((string)($_POST['glossario_redacao'] ?? '')), 0, 3000)]);
-=======
->>>>>>> aaabe057671568eecc531b089d24084a58b15884
             $pdo->commit();
             log_audit('atualizar_config', 'configuracoes', 0, 'Configurações atualizadas (cadastro: ' . $modo_reg . ')');
             $sucesso = 'Configurações institucionais atualizadas com sucesso!';
@@ -138,7 +135,6 @@ $cfg = get_site_settings();
 
   <section class="settings-section">
     <div class="settings-section__aside">
-<<<<<<< HEAD
       <h2>Manual de redação</h2>
       <p>Regras de estilo do jornal usadas na revisão com IA e na revisão por regras dentro do editor.</p>
     </div>
@@ -165,13 +161,6 @@ $cfg = get_site_settings();
     </div>
     <div class="card">
       <div class="card__body">
-=======
-      <h2>Colunas do rodapé institucional</h2>
-      <p>Conteúdo das quatro colunas exibidas no rodapé do portal e texto de direitos autorais.</p>
-    </div>
-    <div class="card">
-      <div class="card__body">
->>>>>>> aaabe057671568eecc531b089d24084a58b15884
         <div class="form-grid">
           <div class="field"><label class="label" for="cfg-corpo_editorial_discente">Coluna 1: corpo editorial discente</label><textarea id="cfg-corpo_editorial_discente" name="corpo_editorial_discente" rows="6" class="textarea mono"><?= e((string)($cfg['corpo_editorial_discente'] ?? '')) ?></textarea><span class="hint">Um nome por linha.</span></div>
           <div class="field"><label class="label" for="cfg-orientacao_pedagogica">Coluna 2: orientação pedagógica</label><textarea id="cfg-orientacao_pedagogica" name="orientacao_pedagogica" rows="6" class="textarea mono"><?= e((string)($cfg['orientacao_pedagogica'] ?? '')) ?></textarea><span class="hint">Um nome por linha.</span></div>

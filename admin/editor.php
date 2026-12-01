@@ -13,7 +13,7 @@ $mensagem = '';
 $erro = '';
 $erro_carga = '';
 
-$id = (int)($_GET['id'] ?? 0);
+$id = (int)($_POST['id'] ?? $_GET['id'] ?? 0);
 
 // Lista de categorias do banco
 $lista_categorias = [];
@@ -113,7 +113,6 @@ if ($id > 0 && $pdo) {
         }
     } catch (Exception $e) {
         $erro_carga = $erro_carga ?: farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');
-<<<<<<< HEAD
     }
 }
 
@@ -147,8 +146,6 @@ if ($pdo) {
         }
     } catch (Exception $e) {
         // tabelas da v3 ainda não criadas
-=======
->>>>>>> aaabe057671568eecc531b089d24084a58b15884
     }
 }
 
@@ -230,10 +227,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
                     'credito_foto' => $credito_foto, 'meta_description' => $meta_description, 'meta_keywords' => $meta_keywords,
                     'professor_orientador' => $orientador,
                     'autores_qtd' => count(array_filter($autores_selecionados)), 'notas_abertas' => $notas_abertas,
-<<<<<<< HEAD
                     'fontes_qtd' => $fontes_enviadas ? count(array_filter($fontes_selecionadas)) : null,
-=======
->>>>>>> aaabe057671568eecc531b089d24084a58b15884
                 ], $status_atual_bd, $status_novo, $forcar_checklist);
                 if (!$av['permitido']) {
                     $aviso_checklist = 'Conteúdo salvo, mas o status não foi alterado. Pendências obrigatórias: ' . implode('; ', $av['bloqueios']) . '.';
@@ -321,10 +315,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
                 $noticia['status'] = $status_novo;
                 $status_atual_bd = $status_novo;
                 $noticia['autores_ids'] = $autores_selecionados;
-<<<<<<< HEAD
                 if ($fontes_enviadas) { $noticia['fontes_ids'] = $fontes_selecionadas; }
-=======
->>>>>>> aaabe057671568eecc531b089d24084a58b15884
                 if ($aviso_checklist !== '') {
                     $mensagem = '';
                 }
@@ -378,7 +369,6 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
         <span id="autosave-label">Pronto</span>
       </span>
 
-<<<<<<< HEAD
       <button type="button" class="btn btn--sm" id="btn-toggle-drawer" aria-expanded="false" aria-controls="painel-lateral-editor" title="Configurações (Ctrl+.)">
         <?= ui_icon('sliders', 'ic--sm') ?> Painel
       </button>
@@ -413,28 +403,6 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
       <button type="submit" name="acao_salvar" value="<?= e($acao_principal_val) ?>" class="btn btn--primary btn--sm">
         <?= e($acao_principal_lbl) ?>
       </button>
-=======
-      <?php if ($id > 0): ?>
-        <a href="<?= BASE_URL ?>/admin/preview.php?id=<?= $id ?>" target="_blank" rel="noopener" class="btn btn--sm"><?= ui_icon('external', 'ic--sm') ?> Preview em nova aba</a>
-      <?php endif; ?>
-      <?php if ($id > 0 && !empty($noticia['slug']) && $noticia['status'] === 'publicado'): ?>
-        <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode((string)$noticia['slug']) ?>" target="_blank" rel="noopener" class="btn btn--sm"><?= ui_icon('eye', 'ic--sm') ?> Ver no site</a>
-      <?php endif; ?>
-      <?php if ($id > 0): ?>
-        <a href="<?= BASE_URL ?>/admin/history.php?id=<?= $id ?>" class="btn btn--sm"><?= ui_icon('history', 'ic--sm') ?> Histórico</a>
-      <?php endif; ?>
-      <button type="submit" name="acao_salvar" value="rascunho" class="btn btn--sm"><?= ui_icon('save', 'ic--sm') ?> Salvar rascunho</button>
-      <button type="submit" name="acao_salvar" value="revisao" class="btn btn--sm"><?= ui_icon('send', 'ic--sm') ?> Enviar p/ revisão</button>
-      <?php if (can('noticias.aprovar')): ?>
-        <button type="submit" name="acao_salvar" value="aprovado" class="btn btn--sm" style="background:#0284c7;color:#fff"><?= ui_icon('check', 'ic--sm') ?> Aprovar</button>
-      <?php endif; ?>
-      <?php if (can('noticias.publicar')): ?>
-        <button type="submit" name="acao_salvar" value="publicar" class="btn btn--primary btn--sm">Publicar</button>
-      <?php endif; ?>
-      <?php if (can('noticias.arquivar')): ?>
-        <button type="submit" name="acao_salvar" value="arquivar" class="btn btn--ghost btn--sm" onclick="return confirm('Deseja arquivar esta notícia? Ela sairá do ar.');">Arquivar</button>
-      <?php endif; ?>
->>>>>>> aaabe057671568eecc531b089d24084a58b15884
     </div>
   </div>
 
@@ -547,7 +515,6 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
       </div>
     </div>
 
-<<<<<<< HEAD
     <!-- Lateral em 6 Abas -->
     <aside class="ed-drawer" id="painel-lateral-editor" aria-label="Configurações da reportagem">
       <div class="ed-drawer__head">
@@ -581,24 +548,6 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
             <span class="hint"><?= farol_checklist_bloqueia() ? 'Itens obrigatórios bloqueiam aprovar, agendar e publicar.' : 'Itens obrigatórios exibem apenas aviso.' ?></span>
           </div>
 
-=======
-    <!-- Painel lateral com Seções Recolhíveis (Accordion) -->
-    <div class="card" id="painel-lateral-editor" style="padding:0;overflow:hidden">
-      
-      <!-- 0. CHECKLIST DE PUBLICAÇÃO -->
-      <details class="side-details" open>
-        <summary>Checklist de publicação <span id="checklist-resumo" class="badge" style="margin-left:6px"></span></summary>
-        <div class="side-details-content">
-          <ul id="checklist-lista" style="list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:12.5px"></ul>
-          <span class="hint" style="margin-top:8px;display:block"><?= farol_checklist_bloqueia() ? 'Itens obrigatórios bloqueiam aprovar, agendar e publicar.' : 'O bloqueio por checklist está desligado nas configurações: itens obrigatórios apenas avisam.' ?></span>
-        </div>
-      </details>
-
-      <!-- 1. PUBLICAÇÃO BÁSICA & EDIÇÃO -->
-      <details class="side-details" open>
-        <summary>Publicação &amp; Edição</summary>
-        <div class="side-details-content">
->>>>>>> aaabe057671568eecc531b089d24084a58b15884
           <div class="field">
             <label class="label" for="campo-status">Status Editorial</label>
             <select name="status" id="campo-status" class="select" onchange="toggleAgendamentoField()">
@@ -1465,7 +1414,6 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
     ];
   }
 
-<<<<<<< HEAD
   function checkEditorialWarnings() {
     var itens = avaliarChecklist();
     var listaObrig = document.getElementById('checklist-lista-obrig');
@@ -1531,83 +1479,6 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
     if (!wysiwyg) return;
     wysiwyg.querySelectorAll('.ed-issue-mark').forEach(function (m) {
       m.replaceWith(document.createTextNode(m.textContent));
-=======
-  // 9. Avisos de Pendências de Publicação
-  var CHECK_NOTAS_ABERTAS = <?= (int)$notas_abertas ?>;
-  var CHECK_BLOQUEIA = <?= farol_checklist_bloqueia() ? 'true' : 'false' ?>;
-  var CHECK_PODE_FORCAR = <?= can('checklist.ignorar') ? 'true' : 'false' ?>;
-  var checklistBloqueios = [];
-
-  function checklistPalavras(html) {
-    var t = (html || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').trim();
-    return t === '' ? 0 : t.split(/\s+/).length;
-  }
-
-  function avaliarChecklist() {
-    function val(n) { var el = form.querySelector('[name="' + n + '"]'); return el ? (el.value || '').trim() : ''; }
-    var titulo = val('titulo'), capa = val('imagem_capa'), meta = val('meta_description').length;
-    var palavras = checklistPalavras((form.querySelector('[name="conteudo"]') || {}).value);
-    var autores = form.querySelectorAll('input[name="autores_ids[]"]:checked').length;
-    var temCapa = capa !== '';
-    return [
-      ['obrigatorio', titulo.length >= 10, 'Título com pelo menos 10 caracteres'],
-      ['obrigatorio', palavras >= 50, 'Texto com pelo menos 50 palavras (' + palavras + ')'],
-      ['obrigatorio', parseInt(val('categoria_id') || '0', 10) > 0, 'Categoria definida'],
-      ['obrigatorio', autores >= 1, 'Pelo menos um autor discente'],
-      ['obrigatorio', val('professor_orientador') !== '', 'Professor orientador informado'],
-      ['obrigatorio', !temCapa || val('credito_foto') !== '', 'Crédito da foto de capa'],
-      ['obrigatorio', CHECK_NOTAS_ABERTAS === 0, 'Notas editoriais resolvidas' + (CHECK_NOTAS_ABERTAS ? ' (' + CHECK_NOTAS_ABERTAS + ' em aberto)' : '')],
-      ['recomendado', temCapa, 'Imagem de capa'],
-      ['recomendado', !temCapa || val('legenda_capa') !== '', 'Legenda / descrição da capa'],
-      ['recomendado', val('subtitulo') !== '', 'Subtítulo (linha fina)'],
-      ['recomendado', titulo.length <= 110, 'Título com até 110 caracteres'],
-      ['recomendado', meta >= 50 && meta <= 180, 'Descrição para buscas (50 a 180 caracteres)'],
-      ['recomendado', val('meta_keywords') !== '', 'Palavras-chave']
-    ];
-  }
-
-  function checkEditorialWarnings() {
-    var itens = avaliarChecklist();
-    var lista = document.getElementById('checklist-lista');
-    var resumo = document.getElementById('checklist-resumo');
-    var box = document.getElementById('box-avisos-pendencias');
-    var pend = document.getElementById('pendencias-lista');
-    var ok = 0, html = '';
-    checklistBloqueios = [];
-    itens.forEach(function (i) {
-      if (i[1]) { ok++; } else if (i[0] === 'obrigatorio') { checklistBloqueios.push(i[2]); }
-      var cor = i[1] ? '#15803d' : (i[0] === 'obrigatorio' ? '#b91c1c' : '#b45309');
-      var marca = i[1] ? '✓' : (i[0] === 'obrigatorio' ? '✕' : '!');
-      html += '<li style="display:flex;gap:8px;align-items:flex-start;color:' + (i[1] ? 'inherit' : cor) + '"><span style="font-weight:700;color:' + cor + ';width:14px;flex:none">' + marca + '</span><span>' + i[2] + (i[1] ? '' : (i[0] === 'obrigatorio' ? ' <em style="opacity:.7">(obrigatório)</em>' : '')) + '</span></li>';
-    });
-    if (lista) { lista.innerHTML = html; }
-    if (resumo) { resumo.textContent = ok + '/' + itens.length; resumo.className = 'badge ' + (checklistBloqueios.length ? 'badge--bad' : 'badge--ok'); }
-    if (box && pend) {
-      if (checklistBloqueios.length) {
-        box.style.display = 'flex';
-        pend.innerHTML = checklistBloqueios.map(function (w) { return '<span class="warning-badge-pill">⚠️ ' + w + '</span>'; }).join('');
-      } else { box.style.display = 'none'; pend.innerHTML = ''; }
-    }
-  }
-
-  // Ao aprovar/agendar/publicar com pendências: a chefia pode ignorar; os demais salvam sem avançar o status
-  form.addEventListener('submit', function (ev) {
-    var sub = ev.submitter ? ev.submitter.value : '';
-    if (['publicar', 'aprovado', 'agendado'].indexOf(sub) === -1) { return; }
-    checkEditorialWarnings();
-    if (!CHECK_BLOQUEIA || checklistBloqueios.length === 0) { return; }
-    if (CHECK_PODE_FORCAR) {
-      if (confirm('Há pendências obrigatórias:\n\n- ' + checklistBloqueios.join('\n- ') + '\n\nDeseja continuar mesmo assim? Isso ficará registrado na auditoria.')) {
-        document.getElementById('forcar-checklist').value = '1';
-      } else { ev.preventDefault(); }
-    }
-  });
-
-  // Ouvintes de digitação para disparar preview
-  ['input', 'change'].forEach(function(evt){
-    form.addEventListener(evt, function(e){
-      triggerPreviewUpdate(false);
->>>>>>> aaabe057671568eecc531b089d24084a58b15884
     });
   }
 

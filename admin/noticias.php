@@ -311,14 +311,11 @@ $qs_base = ['q' => $search_query, 'categoria' => $categoria_filter ?: '', 'autor
           <thead>
             <tr>
               <th style="width:36px;text-align:center"><input type="checkbox" id="check-all" aria-label="Selecionar todas"></th>
-              <th>Notícia</th>
-              <th>Categoria</th>
+              <th>Reportagem</th>
               <th>Autores</th>
               <th>Status</th>
-              <th>Pendências</th>
-              <th>Visualizações</th>
-              <th>Publicação</th>
-              <th class="t-right">Ações Rápidas</th>
+              <th>Leituras &amp; Data</th>
+              <th class="t-right">Ações</th>
             </tr>
           </thead>
           <tbody>
@@ -338,41 +335,52 @@ $qs_base = ['q' => $search_query, 'categoria' => $categoria_filter ?: '', 'autor
                     <?php endif; ?>
                     <div style="min-width:0">
                       <a href="<?= BASE_URL ?>/admin/editor.php?id=<?= (int)$item['id'] ?>" class="cell__title clamp-2"><?= e($item['titulo']) ?></a>
-                      <div class="cell__meta truncate-1">/noticia/<?= e($item['slug']) ?></div>
+                      <div class="cell__meta truncate-1">
+                        <span class="strong" style="color:var(--ink-2)"><?= e($item['categoria_nome']) ?></span> · /noticia/<?= e($item['slug']) ?>
+                      </div>
                     </div>
                   </div>
                 </td>
-                <td class="t-nowrap"><?= e($item['categoria_nome']) ?></td>
                 <td class="t-nowrap">
-                  <div class="cell"><span class="avatar avatar--sm avatar--soft"><?= e(ui_initials($item['autor_nome'])) ?></span><?= e($item['autor_nome']) ?></div>
+                  <div class="cell"><span class="avatar avatar--sm avatar--soft"><?= e(ui_initials($item['autor_nome'])) ?></span><span><?= e($item['autor_nome']) ?></span></div>
                 </td>
-                <td><?= ui_news_status($item['status']) ?></td>
                 <td class="t-nowrap">
-                  <?php if (empty($item['pendencias'])): ?>
-                    <span class="badge badge--ok badge--plain">Completa</span>
-                  <?php else: ?>
-                    <span class="badge badge--bad" title="<?= e(implode(', ', $item['pendencias'])) ?>">
-                      <?= count($item['pendencias']) ?> pendência<?= count($item['pendencias']) === 1 ? '' : 's' ?>
-                    </span>
-                  <?php endif; ?>
+                  <div class="row" style="gap:6px">
+                    <?= ui_news_status($item['status']) ?>
+                    <?php if (!empty($item['pendencias'])): ?>
+                      <span class="badge badge--bad" title="<?= e(implode(', ', $item['pendencias'])) ?>">
+                        <?= count($item['pendencias']) ?> pend.
+                      </span>
+                    <?php endif; ?>
+                  </div>
                 </td>
-                <td class="t-nowrap" style="font-variant-numeric:tabular-nums"><?= number_format($item['visualizacoes'], 0, ',', '.') ?></td>
-                <td class="t-nowrap muted"><?= e($item['data']) ?></td>
-                <td class="t-right">
-                  <span class="row-actions" style="display:inline-flex;gap:4px">
-                    <a href="<?= BASE_URL ?>/admin/editor.php?id=<?= (int)$item['id'] ?>" class="icon-btn icon-btn--sm" title="Editar reportagem" aria-label="Editar"><?= ui_icon('pen') ?></a>
-                    <a href="<?= BASE_URL ?>/admin/preview.php?id=<?= (int)$item['id'] ?>" target="_blank" rel="noopener" class="icon-btn icon-btn--sm" title="Pré-visualização" aria-label="Preview"><?= ui_icon('eye') ?></a>
-                    <a href="<?= BASE_URL ?>/admin/noticia-duplicar.php?id=<?= (int)$item['id'] ?>&csrf_token=<?= csrf_token() ?>" class="icon-btn icon-btn--sm" title="Duplicar como novo rascunho" aria-label="Duplicar"><?= ui_icon('copy') ?></a>
-                    <a href="<?= BASE_URL ?>/admin/history.php?id=<?= (int)$item['id'] ?>" class="icon-btn icon-btn--sm" title="Histórico de versões" aria-label="Histórico de versões"><?= ui_icon('history') ?></a>
-                    <?php if ($item['status'] === 'publicado'): ?>
-                      <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode((string)$item['slug']) ?>" target="_blank" rel="noopener" class="icon-btn icon-btn--sm" title="Ver no portal público" aria-label="Ver no site"><?= ui_icon('external') ?></a>
-                    <?php endif; ?>
-                    <?php if (can('noticias.excluir')): ?>
-                    <a href="?deletar_id=<?= (int)$item['id'] ?>&csrf_token=<?= csrf_token() ?>" class="icon-btn icon-btn--sm icon-btn--danger" title="Excluir" aria-label="Excluir"
-                       data-confirm="Esta reportagem será excluída permanentemente. Essa ação não pode ser desfeita."
-                       data-confirm-title="Excluir notícia?" data-confirm-ok="Excluir"><?= ui_icon('trash') ?></a>
-                    <?php endif; ?>
-                  </span>
+                <td class="t-nowrap" style="font-variant-numeric:tabular-nums">
+                  <div class="strong" style="font-size:12.5px"><?= number_format($item['visualizacoes'], 0, ',', '.') ?> leituras</div>
+                  <div class="cell__meta"><?= e($item['data']) ?></div>
+                </td>
+                <td class="t-right t-nowrap">
+                  <div class="row" style="justify-content:flex-end;gap:4px">
+                    <a href="<?= BASE_URL ?>/admin/editor.php?id=<?= (int)$item['id'] ?>" class="btn btn--sm">Editar</a>
+                    <div class="dropdown" data-dropdown>
+                      <button type="button" class="icon-btn icon-btn--sm icon-btn--line" data-dropdown-toggle aria-label="Mais ações" aria-haspopup="true" aria-expanded="false">
+                        <?= ui_icon('more', 'ic--sm') ?>
+                      </button>
+                      <div class="dropdown__panel" style="min-width:190px;text-align:left">
+                        <a href="<?= BASE_URL ?>/admin/preview.php?id=<?= (int)$item['id'] ?>" target="_blank" rel="noopener" class="dropdown__item"><?= ui_icon('eye', 'ic--sm') ?> Pré-visualizar</a>
+                        <a href="<?= BASE_URL ?>/admin/noticia-duplicar.php?id=<?= (int)$item['id'] ?>&csrf_token=<?= csrf_token() ?>" class="dropdown__item"><?= ui_icon('copy', 'ic--sm') ?> Duplicar rascunho</a>
+                        <a href="<?= BASE_URL ?>/admin/history.php?id=<?= (int)$item['id'] ?>" class="dropdown__item"><?= ui_icon('history', 'ic--sm') ?> Histórico</a>
+                        <?php if ($item['status'] === 'publicado'): ?>
+                          <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode((string)$item['slug']) ?>" target="_blank" rel="noopener" class="dropdown__item"><?= ui_icon('external', 'ic--sm') ?> Ver no portal</a>
+                        <?php endif; ?>
+                        <?php if (can('noticias.excluir')): ?>
+                          <div class="dropdown__sep"></div>
+                          <a href="?deletar_id=<?= (int)$item['id'] ?>&csrf_token=<?= csrf_token() ?>" class="dropdown__item dropdown__item--danger"
+                             data-confirm="Esta reportagem será excluída permanentemente. Essa ação não pode ser desfeita."
+                             data-confirm-title="Excluir notícia?" data-confirm-ok="Excluir"><?= ui_icon('trash', 'ic--sm') ?> Excluir</a>
+                        <?php endif; ?>
+                      </div>
+                    </div>
+                  </div>
                 </td>
               </tr>
             <?php endforeach; ?>
