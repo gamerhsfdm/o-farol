@@ -32,10 +32,13 @@ function farol_checklist(array $d): array
     $tem_capa = trim((string)($d['imagem_capa'] ?? '')) !== '';
     $meta     = mb_strlen(trim((string)($d['meta_description'] ?? '')));
     $notas    = (int)($d['notas_abertas'] ?? 0);
+<<<<<<< HEAD
     $acess    = farol_acessibilidade((string)($d['conteudo'] ?? ''));
     // Itens que dependem de dados extras só reprovam quando o dado é conhecido (null = não avaliado)
     $fontes_ok = !isset($d['fontes_qtd']) || (int)$d['fontes_qtd'] >= 1;
     $simil_ok  = !isset($d['similaridade']) || (int)$d['similaridade'] < 30;
+=======
+>>>>>>> aaabe057671568eecc531b089d24084a58b15884
 
     return [
         ['chave' => 'titulo', 'nivel' => 'obrigatorio', 'ok' => mb_strlen($titulo) >= 10,
@@ -64,6 +67,7 @@ function farol_checklist(array $d): array
          'rotulo' => 'Descrição para buscas (50 a 180 caracteres)', 'dica' => "Hoje: {$meta} caractere(s)."],
         ['chave' => 'keywords', 'nivel' => 'recomendado', 'ok' => trim((string)($d['meta_keywords'] ?? '')) !== '',
          'rotulo' => 'Palavras-chave', 'dica' => 'Ajudam a busca interna do portal.'],
+<<<<<<< HEAD
         ['chave' => 'fontes', 'nivel' => 'recomendado', 'ok' => $fontes_ok,
          'rotulo' => 'Pelo menos uma fonte consultada', 'dica' => 'Vincule as fontes na lateral do editor (Banco de fontes).'],
         ['chave' => 'originalidade', 'nivel' => 'recomendado', 'ok' => $simil_ok,
@@ -74,6 +78,8 @@ function farol_checklist(array $d): array
          'rotulo' => 'Intertítulos em ordem hierárquica', 'dica' => 'Use h2 e h3 sem pular níveis.'],
         ['chave' => 'acess_links', 'nivel' => 'recomendado', 'ok' => $acess['links_ruins'] === 0,
          'rotulo' => 'Links com texto descritivo', 'dica' => $acess['links_ruins'] . ' link(s) vago(s).'],
+=======
+>>>>>>> aaabe057671568eecc531b089d24084a58b15884
     ];
 }
 
@@ -109,6 +115,7 @@ function farol_checklist_dados(PDO $pdo, int $id): ?array
     }
     $n['notas_abertas'] = 0;
     try {
+<<<<<<< HEAD
         $sf = $pdo->prepare("SELECT COUNT(*) FROM noticia_fontes WHERE noticia_id = ?");
         $sf->execute([$id]);
         $n['fontes_qtd'] = (int)$sf->fetchColumn();
@@ -117,6 +124,8 @@ function farol_checklist_dados(PDO $pdo, int $id): ?array
         // tabelas da v3 ainda não criadas: itens ficam "não avaliados"
     }
     try {
+=======
+>>>>>>> aaabe057671568eecc531b089d24084a58b15884
         $sn = $pdo->prepare("SELECT COUNT(*) FROM noticia_notas WHERE noticia_id = ? AND status_resolvido = 0");
         $sn->execute([$id]);
         $n['notas_abertas'] = (int)$sn->fetchColumn();

@@ -32,9 +32,12 @@ function farol_permissoes(): array
         'homepage.gerir'        => $chefia,
         'enquetes.gerir'        => $editor_mais,
         'pautas.gerir'          => $editor_mais,
+<<<<<<< HEAD
         'conteudo.gerir'        => $editor_mais,
         'fontes.excluir'        => $editor_mais,
         'correcoes.publicar'    => $editor_mais,
+=======
+>>>>>>> aaabe057671568eecc531b089d24084a58b15884
         'comentarios.moderar'   => $editor_mais,
         'edicoes.gerir'         => $editor_mais,
         'agendamento.gerir'     => $editor_mais,
@@ -64,12 +67,15 @@ function farol_permissao_da_pagina(string $arquivo): ?string
         'analytics.php'   => 'analytics.ver',
         'auditoria.php'   => 'auditoria.ver',
         'backup.php'      => 'backup.gerir',
+<<<<<<< HEAD
         'jogos.php'       => 'conteudo.gerir',
         'clube-livro.php' => 'conteudo.gerir',
         'processos.php'   => 'conteudo.gerir',
         'flagrantes.php'  => 'conteudo.gerir',
         'edicao-montar.php' => 'edicoes.gerir',
         'edicao-impressao.php' => 'edicoes.gerir',
+=======
+>>>>>>> aaabe057671568eecc531b089d24084a58b15884
     ];
     return $mapa[$arquivo] ?? null;
 }

@@ -19,10 +19,13 @@ function farol_rotulo_acao(string $acao): string
         'pauta_atribuicao' => 'Pauta atribuída/atualizada', 'pauta_para_materia' => 'Pauta virou matéria', 'pauta_publica' => 'Pauta enviada pelo portal',
         'moderar_comentario' => 'Comentário moderado', 'excluir_comentario' => 'Comentário excluído', 'comentario_publico' => 'Comentário enviado pelo portal',
         'backup_gerado' => 'Backup gerado', 'backup_baixado' => 'Backup baixado', 'backup_excluido' => 'Backup excluído', 'auditoria_exportada' => 'Auditoria exportada',
+<<<<<<< HEAD
         'conteudo_salvar' => 'Conteúdo do portal salvo', 'conteudo_excluir' => 'Conteúdo do portal excluído',
         'correcao_publicada' => 'Correção/atualização publicada', 'correcao_removida' => 'Correção/atualização removida',
         'home_ordem' => 'Ordem da página inicial alterada', 'media_otimizada' => 'Imagem otimizada (WebP)', 'media_excluida' => 'Imagem excluída',
         'edicao_montada' => 'Edição montada',
+=======
+>>>>>>> aaabe057671568eecc531b089d24084a58b15884
         'toggle_autor' => 'Autor ativado/desativado', 'excluir_enquete' => 'Enquete excluída',
     ];
     return $mapa[$acao] ?? ucfirst(str_replace('_', ' ', $acao));

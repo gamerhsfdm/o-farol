@@ -353,6 +353,7 @@ CREATE TABLE `buscas_log` (
   KEY `idx_busca_criado` (`criado_em`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+<<<<<<< HEAD
 -- 19. BANCO DE FONTES E ENTREVISTADOS
 CREATE TABLE `fontes` (
   `id` INT AUTO_INCREMENT PRIMARY KEY,
@@ -393,6 +394,8 @@ CREATE TABLE `noticia_correcoes` (
   CONSTRAINT `fk_corr_noticia` FOREIGN KEY (`noticia_id`) REFERENCES `noticias`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+=======
+>>>>>>> aaabe057671568eecc531b089d24084a58b15884
 -- ========================================================
 -- CARGA DE DADOS INICIAIS FIÉIS À IMAGEM DE REFERÊNCIA
 -- ========================================================
@@ -574,7 +577,11 @@ INSERT INTO `configuracoes` (`chave`, `valor`, `grupo`) VALUES
 ('codigo_convite', '', 'acesso'),
 ('checklist_bloqueia', '1', 'editorial'),
 ('backup_manter', '10', 'sistema'),
+<<<<<<< HEAD
 ('schema_versao', '3', 'sistema'),
 ('manual_redacao', '', 'editorial'),
 ('glossario_redacao', '', 'editorial'),
 ('home_ordem', 'manchete,destaques,ultimas,editorias,opiniao,campus', 'layout');
+=======
+('schema_versao', '2', 'sistema');
+>>>>>>> aaabe057671568eecc531b089d24084a58b15884

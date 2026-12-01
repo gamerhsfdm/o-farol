@@ -20,6 +20,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['arquivo_upload'])) {
     } elseif (!$pdo) {
         $erro = "Banco de dados inacessível.";
     } else {
+<<<<<<< HEAD
         $alt_up = trim((string)($_POST['alt_text'] ?? ''));
         $cred_up = trim((string)($_POST['credito'] ?? 'Redação O Farol'));
         $res_up = farol_upload_imagem($_FILES['arquivo_upload'], $pdo, $alt_up, $cred_up);
@@ -27,9 +28,53 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['arquivo_upload'])) {
             $leg_up = trim((string)($_POST['legenda'] ?? ''));
             if ($leg_up !== '') {
                 try { $pdo->prepare("UPDATE media_library SET legenda = ? WHERE caminho = ?")->execute([$leg_up, $res_up['caminho']]); } catch (Exception $e) {}
+=======
+        $file = $_FILES['arquivo_upload'];
+        if ($file['error'] === UPLOAD_ERR_OK) {
+            $allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+            $finfo = finfo_open(FILEINFO_MIME_TYPE);
+            $mime = finfo_file($finfo, $file['tmp_name']);
+            finfo_close($finfo);
+
+            if (in_array($mime, $allowedTypes, true) && (int)$file['size'] > 8 * 1024 * 1024) {
+                $erro = "A imagem excede o limite de 8 MB. Reduza o tamanho e tente novamente.";
+            } elseif (in_array($mime, $allowedTypes, true)) {
+                // A extensão vem do tipo REAL do arquivo (nunca do nome enviado), evitando upload de scripts disfarçados
+                $ext = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif'][$mime];
+                $novoNome = 'farol_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+                $destino = $uploadDir . $novoNome;
+                $caminhoRelativo = 'uploads/media/' . $novoNome;
+
+                if (move_uploaded_file($file['tmp_name'], $destino)) {
+                    $tamanho = (int)$file['size'];
+                    $alt = trim($_POST['alt_text'] ?? pathinfo($file['name'], PATHINFO_FILENAME));
+                    $legenda = trim($_POST['legenda'] ?? '');
+                    $credito = trim($_POST['credito'] ?? 'Redação O Farol');
+                    $usuarioId = $_SESSION['usuario_id'] ?? null;
+
+                    if ($pdo) {
+                        try {
+                            $stmt = $pdo->prepare("INSERT INTO media_library (nome_arquivo, caminho, tipo_mime, tamanho_bytes, alt_text, legenda, credito, criado_por, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())");
+                            $stmt->execute([$file['name'], $caminhoRelativo, $mime, $tamanho, $alt, $legenda, $credito, $usuarioId]);
+                            $novoId = (int)$pdo->lastInsertId();
+                            log_audit('upload_media', 'media_library', $novoId, "Arquivo '{$file['name']}' enviado para a biblioteca");
+                            $mensagem = "Arquivo '{$file['name']}' enviado com sucesso para a biblioteca!";
+                        } catch (Exception $e) {
+                            $erro = farol_erro_seguro($e, "Erro ao registrar mídia no banco.");
+                        }
+                    } else {
+                        $mensagem = "Arquivo salvo na pasta de uploads com sucesso!";
+                    }
+                } else {
+                    $erro = "Falha ao mover arquivo enviado para o servidor.";
+                }
+            } else {
+                $erro = "Formato de arquivo não suportado. Por favor, envie JPG, PNG ou WebP.";
+>>>>>>> aaabe057671568eecc531b089d24084a58b15884
             }
             $mensagem = "Imagem enviada com sucesso para a biblioteca!";
         } else {
+<<<<<<< HEAD
             $erro = $res_up['erro'] ?? 'Não foi possível enviar a imagem.';
         }
     }
@@ -76,6 +121,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_midia'])) {
             }
         } catch (Exception $e) {
             $erro = farol_erro_seguro($e, 'Não foi possível concluir a operação com a imagem.');
+=======
+            $erro = "Não foi possível enviar o arquivo (código " . (int)$file['error'] . "). Verifique o tamanho e tente de novo.";
+>>>>>>> aaabe057671568eecc531b089d24084a58b15884
         }
     }
 }

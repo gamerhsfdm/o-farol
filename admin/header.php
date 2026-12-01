@@ -112,23 +112,33 @@ $nav_groups = [
     'Gerenciamento' => [
         ['dashboard.php',   'Dashboard',            'dashboard', null],
         ['noticias.php',    'Notícias',             'news',      null],
+<<<<<<< HEAD
+=======
+        ['kanban.php',      'Quadro editorial',     'columns',   null],
+>>>>>>> aaabe057671568eecc531b089d24084a58b15884
         ['editor.php',      'Editor de notícias',   'pen',       null],
         ['categorias.php',  'Categorias',           'folder',    'categorias.gerir'],
         ['autores.php',     'Autores e equipe',     'users',     'autores.gerir'],
         ['media.php',       'Biblioteca de mídia',  'image',     null],
+<<<<<<< HEAD
         ['fontes.php',      'Banco de fontes',      'contact',   null],
+=======
+>>>>>>> aaabe057671568eecc531b089d24084a58b15884
         ['homepage.php',    'Página Inicial',       'layout',    'homepage.gerir'],
     ],
     'Interação' => [
         ['enquetes.php',    'Enquetes',             'chart',     'enquetes.gerir'],
         ['pautas.php',      'Pautas',               'inbox',     null],
         ['comentarios.php', 'Comentários',          'message',   'comentarios.moderar'],
+<<<<<<< HEAD
     ],
     'Portal' => [
         ['jogos.php',       'Jogos escolares',      'trophy',    'conteudo.gerir'],
         ['clube-livro.php', 'Clube do Livro',       'book',      'conteudo.gerir'],
         ['processos.php',   'Processos seletivos',  'calendar',  'conteudo.gerir'],
         ['flagrantes.php',  'Flagrantes da semana', 'image',     'conteudo.gerir'],
+=======
+>>>>>>> aaabe057671568eecc531b089d24084a58b15884
     ],
     'Publicação' => [
         ['edicoes.php',     'Edições',              'newspaper', 'edicoes.gerir'],

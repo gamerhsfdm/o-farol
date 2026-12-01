@@ -69,6 +69,7 @@ if ($pdo && !empty($slug)) {
         }
 
         if ($noticia) {
+<<<<<<< HEAD
             // Correções e atualizações públicas (transparência editorial)
             $noticia['correcoes_publicas'] = [];
             try {
@@ -79,6 +80,8 @@ if ($pdo && !empty($slug)) {
                 // tabela ainda não criada
             }
 
+=======
+>>>>>>> aaabe057671568eecc531b089d24084a58b15884
             // Visualização única por leitor/dia (ignora bots, pré-carregamentos e a equipe logada)
             if ($noticia['status'] === 'publicado') {
                 farol_registrar_visualizacao($pdo, (int)$noticia['id']);

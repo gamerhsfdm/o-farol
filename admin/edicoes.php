@@ -99,8 +99,12 @@ if ($pdo) {
       </div>
       <div class="issue-hero__foot">
         <span class="muted text-sm strong"><?= (int)$edicao_destaque['total_noticias'] ?> matéria<?= (int)$edicao_destaque['total_noticias'] === 1 ? '' : 's' ?> vinculada<?= (int)$edicao_destaque['total_noticias'] === 1 ? '' : 's' ?></span>
+<<<<<<< HEAD
         <span class="row" style="gap:8px"><a href="<?= BASE_URL ?>/admin/edicao-montar.php?id=<?= (int)$edicao_destaque['id'] ?>" class="btn btn--primary btn--sm">Montar edição / PDF</a>
         <a href="<?= BASE_URL ?>/admin/noticias.php?edicao=<?= (int)$edicao_destaque['id'] ?>" class="btn btn--sm">Ver matérias &rarr;</a></span>
+=======
+        <a href="<?= BASE_URL ?>/admin/noticias.php?edicao=<?= (int)$edicao_destaque['id'] ?>" class="btn btn--primary btn--sm">Ver matérias da edição &rarr;</a>
+>>>>>>> aaabe057671568eecc531b089d24084a58b15884
       </div>
     </div>
   </section>
@@ -129,7 +133,11 @@ if ($pdo) {
 
           <div class="issue-card__foot">
             <span><?= (int)$ed['total_noticias'] ?> matéria<?= (int)$ed['total_noticias'] === 1 ? '' : 's' ?></span>
+<<<<<<< HEAD
             <span><a href="<?= BASE_URL ?>/admin/edicao-montar.php?id=<?= (int)$ed['id'] ?>" class="link">Montar / PDF</a> · <a href="<?= BASE_URL ?>/admin/noticias.php?edicao=<?= (int)$ed['id'] ?>" class="link">Matérias &rarr;</a></span>
+=======
+            <a href="<?= BASE_URL ?>/admin/noticias.php?edicao=<?= (int)$ed['id'] ?>" class="link">Ver matérias &rarr;</a>
+>>>>>>> aaabe057671568eecc531b089d24084a58b15884
           </div>
         </div>
       </div>

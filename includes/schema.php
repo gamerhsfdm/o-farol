@@ -9,7 +9,11 @@
  */
 declare(strict_types=1);
 
+<<<<<<< HEAD
 const FAROL_SCHEMA_VERSAO = 3;
+=======
+const FAROL_SCHEMA_VERSAO = 2;
+>>>>>>> aaabe057671568eecc531b089d24084a58b15884
 
 function farol_coluna_existe(PDO $pdo, string $tabela, string $coluna): bool
 {
@@ -118,6 +122,7 @@ function farol_garantir_schema(): void
         farol_add_indice($pdo, 'logs_auditoria', 'idx_log_acao', '`acao`, `criado_em`');
         farol_add_indice($pdo, 'logs_auditoria', 'idx_log_ip', '`ip`, `acao`, `criado_em`');
 
+<<<<<<< HEAD
         // --- v3: banco de fontes, correções públicas e ordem na edição ---
         $pdo->exec("CREATE TABLE IF NOT EXISTS `fontes` (
             `id` INT AUTO_INCREMENT PRIMARY KEY,
@@ -159,6 +164,8 @@ function farol_garantir_schema(): void
 
         farol_add_coluna($pdo, 'noticias', 'ordem_edicao', 'INT NULL');
 
+=======
+>>>>>>> aaabe057671568eecc531b089d24084a58b15884
         farol_config_salvar($pdo, 'schema_versao', (string)FAROL_SCHEMA_VERSAO);
     } catch (Throwable $e) {
         error_log('[O Farol] Falha ao atualizar o schema: ' . $e->getMessage());

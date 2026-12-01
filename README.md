@@ -99,6 +99,7 @@ Sem o cron, as matérias agendadas ainda são publicadas quando alguém abre a p
 - **Backup e saúde:** dump SQL em PHP puro (`.sql.gz`) ou backup completo com uploads (`.zip`), retenção configurável, download protegido e painel de saúde (PHP, extensões, disco, cron, HTTPS, backup).
 
 
+<<<<<<< HEAD
 ### 3.4. Gestão do conteúdo e qualidade editorial
 
 **Gestão do conteúdo do portal**
@@ -115,6 +116,8 @@ Sem o cron, as matérias agendadas ainda são publicadas quando alguém abre a p
 - **Banco de fontes** (menu *Gerenciamento*): cadastro reaproveitável de entrevistados com histórico de uso, aviso para menores de idade e contatos restritos por papel (LGPD). Vincule as fontes dentro de cada matéria.
 - **Correções e atualizações públicas**: matérias publicadas recebem registros datados que aparecem para o leitor no topo do texto.
 
+=======
+>>>>>>> aaabe057671568eecc531b089d24084a58b15884
 ---
 
 ## 4. Compilação do Tailwind CSS (Opcional)
