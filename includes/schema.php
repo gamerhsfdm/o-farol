@@ -9,7 +9,7 @@
  */
 declare(strict_types=1);
 
-const FAROL_SCHEMA_VERSAO = 3;
+const FAROL_SCHEMA_VERSAO = 4;
 
 function farol_coluna_existe(PDO $pdo, string $tabela, string $coluna): bool
 {
@@ -158,6 +158,10 @@ function farol_garantir_schema(): void
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
         farol_add_coluna($pdo, 'noticias', 'ordem_edicao', 'INT NULL');
+
+        // --- Editor: pedido de ajustes do orientador e checagem de fatos persistida ---
+        farol_add_coluna($pdo, 'noticias', 'ajustes_solicitados', 'TINYINT(1) NOT NULL DEFAULT 0');
+        farol_add_coluna($pdo, 'noticias', 'checagem_fatos', 'TEXT NULL');
 
         farol_config_salvar($pdo, 'schema_versao', (string)FAROL_SCHEMA_VERSAO);
     } catch (Throwable $e) {

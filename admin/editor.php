@@ -80,7 +80,9 @@ $noticia = [
     'professor_orientador' => '',
     'imagem_capa' => '',
     'slug' => '',
-    'status' => 'rascunho'
+    'status' => 'rascunho',
+    'ajustes_solicitados' => 0,
+    'checagem_fatos' => ''
 ];
 if ($id === 0 && isset($_GET['cat_id'])) {
     $noticia['categoria_id'] = (int)$_GET['cat_id'];
@@ -149,26 +151,28 @@ if ($pdo) {
     }
 }
 
-// Notas editoriais em aberto (entram no checklist de publicação)
-$notas_abertas = 0;
-if ($id > 0 && $pdo) {
+// As colunas novas (pedido de ajustes e checagem de fatos) são criadas pela atualização automática do banco
+$col_extra = false;
+if ($pdo && function_exists('farol_coluna_existe')) {
     try {
-        $stN = $pdo->prepare("SELECT COUNT(*) FROM noticia_notas WHERE noticia_id = ? AND status_resolvido = 0");
-        $stN->execute([$id]);
-        $notas_abertas = (int)$stN->fetchColumn();
-    } catch (Exception $e) {
-        $notas_abertas = 0;
+        $col_extra = farol_coluna_existe($pdo, 'noticias', 'ajustes_solicitados') && farol_coluna_existe($pdo, 'noticias', 'checagem_fatos');
+    } catch (Throwable $e) {
+        $col_extra = false;
     }
 }
-$status_atual_bd = (string)($noticia['status'] ?? 'rascunho');
 
 // Processar Salvamento via POST
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
     if (!verify_csrf($_POST['csrf_token'] ?? '')) {
         $erro = 'Não foi possível validar a solicitação. Atualize a página e tente novamente.';
     } else {
-    $acao = $_POST['acao_salvar']; // 'rascunho', 'revisao', 'aprovado', 'agendado', 'publicar', 'arquivar'
+    $acao = $_POST['acao_salvar']; // 'rascunho', 'revisao', 'aprovado', 'agendado', 'publicar', 'arquivar', 'ajustes'
+    // O seletor "Status editorial" pode pedir agendamento junto com o botão principal
+    if (($_POST['acao_override'] ?? '') === 'agendado') {
+        $acao = 'agendado';
+    }
     $status_novo = match($acao) {
+        'ajustes' => 'rascunho',
         'publicar' => 'publicado',
         'revisao' => 'revisao',
         'aprovado' => 'aprovado',
@@ -176,6 +180,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
         'arquivar' => 'arquivado',
         default => 'rascunho'
     };
+
+    $devolver_ajustes = ($acao === 'ajustes');
+    $nota_ajustes = trim((string)($_POST['nota_ajustes'] ?? ''));
+    $checagem_json = isset($_POST['checagem_fatos']) ? farol_checagem_normalizar((string)$_POST['checagem_fatos']) : null;
 
     $agendado_para_input = trim($_POST['agendado_para'] ?? '');
     $agendado_para = (!empty($agendado_para_input) && strtotime($agendado_para_input) !== false) ? date('Y-m-d H:i:s', strtotime($agendado_para_input)) : null;
@@ -215,6 +223,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
 
     if (empty($titulo)) {
         $erro = "O título da reportagem não pode ficar em branco.";
+    } elseif ($devolver_ajustes && !($id > 0 && can('noticias.editar_todas') && $status_atual_bd === 'revisao')) {
+        $erro = "Só a orientação pode devolver para ajustes uma matéria que está em revisão.";
+    } elseif ($devolver_ajustes && $nota_ajustes === '') {
+        $erro = "Descreva os ajustes pedidos ao autor.";
     } elseif (!can_set_status($status_novo)) {
         $erro = "Seu papel não permite colocar a matéria no status \"" . farol_rotulo_status($status_novo) . "\".";
     } else {
@@ -319,6 +331,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
                 if ($aviso_checklist !== '') {
                     $mensagem = '';
                 }
+
+                // Pedido de ajustes (flag) e checagem de fatos
+                if ($col_extra && $id > 0) {
+                    $flag_ajustes = $devolver_ajustes ? 1 : ($status_novo !== 'rascunho' ? 0 : (int)($noticia['ajustes_solicitados'] ?? 0));
+                    if ($checagem_json !== null) {
+                        $pdo->prepare("UPDATE noticias SET ajustes_solicitados = ?, checagem_fatos = ? WHERE id = ?")->execute([$flag_ajustes, $checagem_json, $id]);
+                        $noticia['checagem_fatos'] = $checagem_json;
+                    } else {
+                        $pdo->prepare("UPDATE noticias SET ajustes_solicitados = ? WHERE id = ?")->execute([$flag_ajustes, $id]);
+                    }
+                    $noticia['ajustes_solicitados'] = $flag_ajustes;
+                }
+                if ($devolver_ajustes && $id > 0) {
+                    $pdo->prepare("INSERT INTO noticia_notas (noticia_id, usuario_id, texto, status_resolvido, criado_em) VALUES (?, ?, ?, 0, NOW())")
+                        ->execute([$id, user_id() ?: null, mb_substr($nota_ajustes, 0, 2000)]);
+                    $notas_abertas++;
+                    log_audit('devolver_ajustes', 'noticias', $id, 'Matéria devolvida ao autor para ajustes');
+                    $mensagem = 'Matéria devolvida ao autor com o pedido de ajustes.';
+                }
             } catch (Exception $e) {
                 $erro = farol_erro_seguro($e, "Não foi possível salvar a reportagem. Tente novamente.");
             }
@@ -349,6 +380,7 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
   <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>">
   <input type="hidden" name="id" value="<?= $id ?>">
   <input type="hidden" name="forcar_checklist" id="forcar-checklist" value="0">
+  <input type="hidden" name="checagem_fatos" id="campo-checagem-fatos" value="<?= e((string)($noticia['checagem_fatos'] ?? '')) ?>">
 
   <!-- Barra superior enxuta -->
   <div class="ed-topbar">
@@ -383,7 +415,7 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
           <?= ui_icon('more', 'ic--sm') ?>
         </button>
         <div class="dropdown__panel" style="min-width:210px">
-          <button type="submit" name="acao_salvar" value="rascunho" class="dropdown__item" style="width:100%;border:0;background:transparent;text-align:left">
+          <button type="submit" name="acao_salvar" value="rascunho" class="dropdown__item" style="width:100%;border:0;background:transparent;text-align:left"<?= in_array($status_atual_bd, ['publicado', 'agendado'], true) ? ' onclick="return confirm(\'Esta matéria está no ar ou agendada. Salvar como rascunho vai tirá-la do ar. Continuar?\');"' : '' ?>>
             <?= ui_icon('save', 'ic--sm') ?> Salvar rascunho
           </button>
           <?php if ($id > 0): ?>
@@ -393,6 +425,9 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
             <?php endif; ?>
             <a href="<?= BASE_URL ?>/admin/noticia-duplicar.php?id=<?= $id ?>&csrf_token=<?= csrf_token() ?>" class="dropdown__item"><?= ui_icon('copy', 'ic--sm') ?> Duplicar matéria</a>
             <a href="<?= BASE_URL ?>/admin/history.php?id=<?= $id ?>" class="dropdown__item"><?= ui_icon('history', 'ic--sm') ?> Histórico de versões</a>
+            <?php if ($status_atual_bd === 'revisao' && can('noticias.editar_todas')): ?>
+              <button type="button" id="btn-devolver-ajustes" class="dropdown__item" style="width:100%;border:0;background:transparent;text-align:left"><?= ui_icon('restore', 'ic--sm') ?> Devolver para ajustes</button>
+            <?php endif; ?>
           <?php endif; ?>
           <?php if (can('noticias.arquivar')): ?>
             <div class="dropdown__sep"></div>
@@ -416,6 +451,12 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
     <?= ui_alerts('', '', 'Nenhuma categoria ativa encontrada. Cadastre uma categoria antes de salvar a reportagem.') ?>
   <?php endif; ?>
 
+  <?php if ($status_atual_bd === 'rascunho' && !empty($noticia['ajustes_solicitados'])): ?>
+    <div class="alert alert--warn" role="status"><?= ui_icon('alert') ?><div class="alert__text"><strong>O orientador pediu ajustes.</strong> Leia as notas na aba “Notas e histórico”, corrija o texto e envie novamente para revisão.</div></div>
+  <?php endif; ?>
+  <div id="ed-lock-banner" class="alert alert--warn" role="alert" style="display:none"><?= ui_icon('alert') ?><div class="alert__text" id="ed-lock-text"></div></div>
+  <div id="ed-restore-banner" class="alert alert--info" role="status" style="display:none"><?= ui_icon('info') ?><div class="alert__text" id="ed-restore-text"></div><button type="button" class="btn btn--sm btn--primary" id="ed-restore-yes">Restaurar</button> <button type="button" class="btn btn--sm" id="ed-restore-no">Descartar</button></div>
+
   <div id="box-avisos-pendencias" class="editorial-warnings-bar" hidden>
     <span style="font-weight:700">Pendências obrigatórias:</span>
     <span id="pendencias-lista" style="display:inline-flex;gap:6px;flex-wrap:wrap"></span>
@@ -425,7 +466,7 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
 
     <!-- Folha de redação central -->
     <div class="ed-main">
-      <?php $workflow_steps = ['rascunho'=>'Rascunho','revisao'=>'Revisão do orientador','ajustes'=>'Ajustes solicitados','aprovado'=>'Aprovado','publicado'=>'Publicado']; $workflow_current = $status_atual_bd === 'arquivado' ? 'rascunho' : ($status_atual_bd === 'agendado' ? 'aprovado' : $status_atual_bd); $workflow_index = array_search($workflow_current, array_keys($workflow_steps), true); if ($workflow_index === false) $workflow_index = 0; ?>
+      <?php $workflow_steps = ['rascunho'=>'Rascunho','revisao'=>'Revisão do orientador','ajustes'=>'Ajustes solicitados','aprovado'=>'Aprovado','publicado'=>'Publicado']; $workflow_current = $status_atual_bd === 'arquivado' ? 'rascunho' : ($status_atual_bd === 'agendado' ? 'aprovado' : $status_atual_bd); if ($status_atual_bd === 'rascunho' && !empty($noticia['ajustes_solicitados'])) { $workflow_current = 'ajustes'; } $workflow_index = array_search($workflow_current, array_keys($workflow_steps), true); if ($workflow_index === false) $workflow_index = 0; ?>
       <ol class="ed-workflow" aria-label="Etapa editorial atual">
         <?php $i=0; foreach ($workflow_steps as $key=>$label): ?><li class="<?= $i < $workflow_index ? 'is-done' : ($i === $workflow_index ? 'is-current' : '') ?>"><span><?= $i+1 ?></span><small><?= e($label) ?></small></li><?php $i++; endforeach; ?>
       </ol>
@@ -533,6 +574,7 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
         <button type="button" class="ed-tab" role="tab" id="ed-tab-publicar" aria-selected="true" aria-controls="ed-panel-publicar">Publicar</button>
         <button type="button" class="ed-tab" role="tab" id="ed-tab-conteudo" aria-selected="false" aria-controls="ed-panel-conteudo" tabindex="-1">Conteúdo</button>
         <button type="button" class="ed-tab" role="tab" id="ed-tab-midia" aria-selected="false" aria-controls="ed-panel-midia" tabindex="-1">Mídia</button>
+        <button type="button" class="ed-tab" role="tab" id="ed-tab-seo" aria-selected="false" aria-controls="ed-panel-seo" tabindex="-1">SEO</button>
         <button type="button" class="ed-tab" role="tab" id="ed-tab-qualidade" aria-selected="false" aria-controls="ed-panel-qualidade" tabindex="-1">Qualidade</button>
         <button type="button" class="ed-tab" role="tab" id="ed-tab-notas" aria-selected="false" aria-controls="ed-panel-notas" tabindex="-1">Notas e histórico</button>
       </div>
@@ -635,6 +677,37 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
             <label class="label" for="campo-citacao-autor">Autor da Citação</label>
             <input type="text" name="citacao_autor" id="campo-citacao-autor" value="<?= e((string)($noticia['citacao_autor'] ?? '')) ?>" placeholder="Ex: Beatriz Vasconcelos, 3º Ano" class="input">
           </div>
+
+          <!-- Fontes consultadas (banco de fontes) -->
+          <div class="field" id="bloco-fontes">
+            <input type="hidden" name="fontes_form" value="1">
+            <div class="row row--between" style="margin-bottom:6px">
+              <label class="label" for="fontes-busca" style="margin:0">Fontes consultadas</label>
+              <span id="fontes-contador" class="badge">0</span>
+            </div>
+            <?php if (empty($fontes_lista)): ?>
+              <p class="muted text-sm" style="margin:0">Nenhuma fonte cadastrada. <a href="<?= BASE_URL ?>/admin/fontes.php" target="_blank" rel="noopener" class="link">Cadastrar fontes <?= ui_icon('external', 'ic--sm') ?></a></p>
+            <?php else: ?>
+              <input type="search" id="fontes-busca" class="input input--sm" placeholder="Buscar entrevistado ou instituição…" autocomplete="off" style="margin-bottom:6px">
+              <div class="authors-multiselect-list" style="max-height:180px;overflow-y:auto">
+                <?php foreach ($fontes_lista as $fo):
+                  $foMarcada = in_array((int)$fo['id'], (array)$noticia['fontes_ids'], true);
+                  $foBusca = mb_strtolower(trim($fo['nome'] . ' ' . ($fo['funcao'] ?? '') . ' ' . ($fo['instituicao'] ?? '')), 'UTF-8');
+                  $foDetalhe = trim((string)($fo['funcao'] ?? '') . (!empty($fo['instituicao']) ? ' · ' . $fo['instituicao'] : ''), ' ·');
+                ?>
+                  <label class="author-checkbox-label fonte-item" data-busca="<?= e($foBusca) ?>">
+                    <input type="checkbox" name="fontes_ids[]" value="<?= (int)$fo['id'] ?>" <?= $foMarcada ? 'checked' : '' ?>>
+                    <span>
+                      <strong><?= e($fo['nome']) ?></strong>
+                      <?php if ($foDetalhe !== ''): ?><small class="muted">(<?= e($foDetalhe) ?>)</small><?php endif; ?>
+                      <?php if (!empty($fo['menor_de_idade'])): ?><span class="badge badge--warn" style="height:16px;padding:0 5px;font-size:10px" title="Menor de idade: confirme a autorização">Menor</span><?php endif; ?>
+                    </span>
+                  </label>
+                <?php endforeach; ?>
+              </div>
+              <span class="hint">Registre quem foi ouvido. Gerencie o cadastro em <a href="<?= BASE_URL ?>/admin/fontes.php" target="_blank" rel="noopener" class="link">Fontes</a>.</span>
+            <?php endif; ?>
+          </div>
         </div>
 
         <!-- ABA 3: MÍDIA -->
@@ -663,10 +736,14 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
           <div class="field">
             <label class="label" for="campo-meta-desc">Meta Description <small>(<span id="char-count-meta">0</span> / 155)</small></label>
             <textarea name="meta_description" id="campo-meta-desc" rows="3" maxlength="180" placeholder="Resumo para buscadores..." class="textarea"><?= e((string)($noticia['meta_description'] ?? '')) ?></textarea>
+            <div class="ai-inline-actions"><button type="button" class="ai-chip-btn" onclick="sugerirMetaIA('meta_desc', this)">Sugerir descrição</button></div>
+            <div id="ai-inline-meta_desc" class="ai-inline-box" style="display:none"></div>
           </div>
           <div class="field">
             <label class="label" for="campo-meta-keywords">Palavras-chave</label>
             <input type="text" name="meta_keywords" id="campo-meta-keywords" value="<?= e((string)($noticia['meta_keywords'] ?? '')) ?>" placeholder="robótica, sesc, senac, ciência" class="input">
+            <div class="ai-inline-actions"><button type="button" class="ai-chip-btn" onclick="sugerirMetaIA('keywords', this)">Sugerir palavras-chave</button></div>
+            <div id="ai-inline-keywords" class="ai-inline-box" style="display:none"></div>
           </div>
           <div>
             <span class="label" style="display:block;margin-bottom:6px">Pré-visualização no Google</span>
@@ -811,6 +888,7 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
   <button type="button" class="ed-slash-item" data-slash="h3"><span>Subtítulo H3</span><small>Subseção</small></button>
   <button type="button" class="ed-slash-item" data-slash="ul"><span>Lista com marcadores</span><small>Lista</small></button>
   <button type="button" class="ed-slash-item" data-slash="quote"><span>Citação editorial</span><small>Destaque</small></button>
+  <button type="button" class="ed-slash-item" data-slash="servico"><span>Box de serviço</span><small>Quando e onde</small></button>
   <button type="button" class="ed-slash-item" data-slash="img"><span>Imagem da biblioteca</span><small>Mídia</small></button>
 </div>
 
@@ -1199,41 +1277,91 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
     });
   }
 
-  function closeSlashMenu() { if (slashMenu) slashMenu.classList.remove('is-open'); }
-  wysiwyg.addEventListener('keyup', function (e) {
-    if (!slashMenu || isHtmlView) return;
-    if (e.key === 'Escape') { closeSlashMenu(); return; }
+  var slashItems = slashMenu ? Array.prototype.slice.call(slashMenu.querySelectorAll('.ed-slash-item')) : [];
+  var slashIndex = 0, slashQ = null;
+  function normSlash(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+
+  function slashQuery() {
+    var sel = window.getSelection();
+    if (!sel || !sel.rangeCount || !sel.isCollapsed) return null;
+    var node = sel.anchorNode;
+    if (!node || node.nodeType !== 3 || !wysiwyg.contains(node)) return null;
+    var antes = node.textContent.slice(0, sel.anchorOffset);
+    var m = antes.match(/(?:^|\s)\/([A-Za-zÀ-ú0-9]{0,15})$/);
+    return m ? m[1] : null;
+  }
+  function slashVisible() { return slashItems.filter(function (i) { return i.style.display !== 'none'; }); }
+  function slashHighlight() {
+    var vis = slashVisible();
+    slashItems.forEach(function (i) { i.style.background = ''; });
+    if (vis.length) {
+      slashIndex = Math.max(0, Math.min(slashIndex, vis.length - 1));
+      vis[slashIndex].style.background = 'var(--surface-2)';
+    }
+  }
+  function closeSlashMenu() { if (slashMenu) slashMenu.classList.remove('is-open'); slashQ = null; }
+  function removeSlashText() {
     var sel = window.getSelection();
     if (!sel || !sel.rangeCount) return;
-    var node = sel.anchorNode;
-    var text = node && node.textContent ? node.textContent.slice(0, sel.anchorOffset) : '';
-    if (text === '/') {
-      var rect = sel.getRangeAt(0).getBoundingClientRect();
-      slashMenu.style.left = Math.max(12, Math.min(window.innerWidth - 256, rect.left)) + 'px';
-      slashMenu.style.top = Math.min(window.innerHeight - 240, rect.bottom + 6) + 'px';
-      slashMenu.classList.add('is-open');
-    } else {
-      closeSlashMenu();
+    var node = sel.anchorNode, off = sel.anchorOffset;
+    if (!node || node.nodeType !== 3) return;
+    var m = node.textContent.slice(0, off).match(/\/[A-Za-zÀ-ú0-9]{0,15}$/);
+    if (!m) return;
+    var start = off - m[0].length;
+    node.textContent = node.textContent.slice(0, start) + node.textContent.slice(off);
+    var r = document.createRange(); r.setStart(node, start); r.collapse(true);
+    sel.removeAllRanges(); sel.addRange(r);
+  }
+  function escolherSlash(tipo) {
+    removeSlashText();
+    closeSlashMenu();
+    if (tipo === 'p') execCmd('formatBlock', '<p>');
+    else if (tipo === 'h2') execCmd('formatBlock', '<h2>');
+    else if (tipo === 'h3') execCmd('formatBlock', '<h3>');
+    else if (tipo === 'ul') execCmd('insertUnorderedList');
+    else if (tipo === 'quote') execCmd('formatBlock', '<blockquote>');
+    else if (tipo === 'img') openMediaModalForBody();
+    else if (tipo === 'servico') {
+      execCmd('insertHTML', '<p><strong>Serviço</strong></p><ul><li><strong>O quê:</strong> </li><li><strong>Quando:</strong> </li><li><strong>Onde:</strong> </li><li><strong>Horário:</strong> </li><li><strong>Valor ou inscrição:</strong> </li></ul><p><br></p>');
     }
+  }
+
+  wysiwyg.addEventListener('keydown', function (e) {
+    if (!slashMenu || !slashMenu.classList.contains('is-open')) return;
+    var vis = slashVisible();
+    if (e.key === 'ArrowDown') { e.preventDefault(); slashIndex = (slashIndex + 1) % Math.max(1, vis.length); slashHighlight(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); slashIndex = (slashIndex - 1 + vis.length) % Math.max(1, vis.length); slashHighlight(); }
+    else if (e.key === 'Enter' || e.key === 'Tab') {
+      if (vis.length) { e.preventDefault(); escolherSlash(vis[Math.min(slashIndex, vis.length - 1)].getAttribute('data-slash')); }
+    } else if (e.key === 'Escape') { closeSlashMenu(); }
+  });
+
+  wysiwyg.addEventListener('keyup', function (e) {
+    if (!slashMenu || isHtmlView) return;
+    if (['ArrowDown', 'ArrowUp', 'Enter', 'Tab', 'Escape'].indexOf(e.key) !== -1) return;
+    var q = slashQuery();
+    if (q === null) { closeSlashMenu(); return; }
+    if (q !== slashQ) { slashQ = q; slashIndex = 0; }
+    var nq = normSlash(q);
+    slashItems.forEach(function (i) {
+      var alvo = normSlash(i.textContent + ' ' + i.getAttribute('data-slash'));
+      i.style.display = (!nq || alvo.indexOf(nq) !== -1) ? '' : 'none';
+    });
+    if (!slashVisible().length) { closeSlashMenu(); slashQ = q; return; }
+    var sel = window.getSelection();
+    var rect = sel.getRangeAt(0).getBoundingClientRect();
+    if (!rect || (!rect.top && !rect.bottom)) rect = sel.anchorNode.parentElement.getBoundingClientRect();
+    slashMenu.style.left = Math.max(12, Math.min(window.innerWidth - 256, rect.left)) + 'px';
+    slashMenu.style.top = Math.min(window.innerHeight - 260, rect.bottom + 6) + 'px';
+    slashMenu.classList.add('is-open');
+    slashHighlight();
   });
 
   if (slashMenu) {
     slashMenu.addEventListener('mousedown', function (e) { e.preventDefault(); });
     slashMenu.addEventListener('click', function (e) {
       var item = e.target.closest('[data-slash]');
-      if (!item) return;
-      var sel = window.getSelection();
-      if (sel && sel.rangeCount && sel.anchorNode && sel.anchorNode.textContent === '/') {
-        sel.anchorNode.textContent = '';
-      }
-      var tipo = item.getAttribute('data-slash');
-      closeSlashMenu();
-      if (tipo === 'p') execCmd('formatBlock', '<p>');
-      else if (tipo === 'h2') execCmd('formatBlock', '<h2>');
-      else if (tipo === 'h3') execCmd('formatBlock', '<h3>');
-      else if (tipo === 'ul') execCmd('insertUnorderedList');
-      else if (tipo === 'quote') execCmd('formatBlock', '<blockquote>');
-      else if (tipo === 'img') openMediaModalForBody();
+      if (item) escolherSlash(item.getAttribute('data-slash'));
     });
   }
 
@@ -1447,7 +1575,8 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
       ['recomendado', originalidadeMax == null ? null : originalidadeMax < 30, 'Texto original'],
       ['recomendado', ac.semAlt === 0, 'Imagens com texto alt'],
       ['recomendado', ac.titulosOk, 'Hierarquia de intertítulos'],
-      ['recomendado', ac.linksRuins === 0, 'Links descritivos']
+      ['recomendado', ac.linksRuins === 0, 'Links descritivos'],
+      ['recomendado', form.querySelectorAll('[data-fact-check]:checked').length === form.querySelectorAll('[data-fact-check]').length, 'Checagem de fatos concluída']
     ];
   }
 
@@ -1511,10 +1640,24 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
   });
 
   var factChecks = document.querySelectorAll('[data-fact-check]');
+  var factHidden = document.getElementById('campo-checagem-fatos');
+  function gravarChecagem() {
+    var o = {};
+    factChecks.forEach(function (i) { o[i.dataset.factCheck] = i.checked; });
+    if (factHidden) factHidden.value = JSON.stringify(o);
+  }
+  (function () {
+    var salvo = {}, vazio = !factHidden || !factHidden.value;
+    try { salvo = JSON.parse(vazio ? '{}' : factHidden.value) || {}; } catch (ignore) { vazio = true; }
+    factChecks.forEach(function (input) {
+      var k = input.dataset.factCheck;
+      if (!vazio) { input.checked = !!salvo[k]; }
+      else { try { input.checked = localStorage.getItem('farol_fact_' + (<?= (int)$id ?> || 'novo') + '_' + k) === '1'; } catch (ignore) {} } // aproveita o que estava só neste navegador
+    });
+    gravarChecagem();
+  })();
   factChecks.forEach(function (input) {
-    var key = 'farol_fact_' + (<?= (int)$id ?> || 'novo') + '_' + input.dataset.factCheck;
-    try { input.checked = localStorage.getItem(key) === '1'; } catch (ignore) {}
-    input.addEventListener('change', function () { try { localStorage.setItem(key, input.checked ? '1' : '0'); } catch (ignore) {} });
+    input.addEventListener('change', function () { gravarChecagem(); checkEditorialWarnings(); });
   });
 
   /* ---- 8. Qualidade no texto (sublinhado inline + 1-clique) ---- */
@@ -1695,6 +1838,9 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
     });
   }
 
+  var PRINCIPAL_ACAO = <?= json_encode($acao_principal_val) ?>;
+  var STATUS_ORIGINAL = <?= json_encode($status_atual_bd) ?>;
+  var AGENDA_ORIGINAL = <?= json_encode(!empty($noticia['agendado_para']) ? date('Y-m-d\TH:i', strtotime((string)$noticia['agendado_para'])) : '') ?>;
   var preflightConfirmed = false;
   document.getElementById('btn-confirmar-publicar')?.addEventListener('click', function () {
     preflightConfirmed = true;
@@ -1706,6 +1852,14 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
 
   form.addEventListener('submit', function (ev) {
     var sub = ev.submitter ? ev.submitter.value : '';
+    // "Status editorial = Agendado" + botão principal: agenda em vez de publicar/enviar
+    var stSel = document.getElementById('campo-status'), stData = document.getElementById('campo-agendado-para');
+    if (sub === PRINCIPAL_ACAO && stSel && stSel.value === 'agendado' &&
+        (STATUS_ORIGINAL !== 'agendado' || (stData && stData.value !== AGENDA_ORIGINAL))) {
+      var ov = document.createElement('input'); ov.type = 'hidden'; ov.name = 'acao_override'; ov.value = 'agendado';
+      form.appendChild(ov);
+      sub = 'agendado';
+    }
     if (['publicar', 'aprovado', 'agendado'].indexOf(sub) === -1) return;
     checkEditorialWarnings();
 
@@ -1922,11 +2076,26 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
   var autosaveLabel = document.getElementById('autosave-label');
   var autosaveDot = document.querySelector('.ed-autosave__dot');
 
-  function triggerAutosave() {
+  /* Faixa de aviso (substitui os alert() repetidos de edição simultânea) */
+  function showLock(msg) {
+    var b = document.getElementById('ed-lock-banner'), t = document.getElementById('ed-lock-text');
+    if (!b || !t) return;
+    t.textContent = msg; b.style.display = 'flex';
+  }
+  function hideLock() {
+    var b = document.getElementById('ed-lock-banner');
+    if (b) b.style.display = 'none';
+  }
+
+  function triggerAutosave(manual) {
+    manual = (manual === true);
     if (currentMode === 'preview') return;
     syncWysiwygToTextarea();
     var tit = (campoTitulo ? campoTitulo.value.trim() : '');
-    if (!tit) return;
+    if (!tit) {
+      if (manual && window.farolToast) window.farolToast('⚠️ Escreva o título antes de salvar.');
+      return;
+    }
     if (autosaveLabel) autosaveLabel.textContent = 'Salvando…';
     if (autosaveDot) autosaveDot.style.background = '#d97706';
 
@@ -1935,14 +2104,21 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
     fetch(base + '/admin/api-autosave.php', { method: 'POST', body: fd })
       .then(function (r) { return r.json(); })
       .then(function (res) {
-        if (res.sucesso) {
+        if (res.sucesso && res.ignorado) {
+          if (autosaveLabel) autosaveLabel.textContent = 'Publicada: use "Atualizar publicação"';
+          if (autosaveDot) autosaveDot.style.background = '#d97706';
+          if (manual && window.farolToast) window.farolToast('Matéria publicada: clique em "Atualizar publicação" para salvar.');
+        } else if (res.sucesso) {
           if (autosaveLabel) autosaveLabel.textContent = 'Salvo às ' + res.salvo_em;
           if (autosaveDot) autosaveDot.style.background = '#16a34a';
           if (noticiaId === 0 && res.id) { noticiaId = res.id; form.querySelector('[name=id]').value = res.id; }
+          hideLock();
+          if (typeof limparRascunhoLocal === 'function') limparRascunhoLocal();
+          if (manual && window.farolToast) window.farolToast('Rascunho salvo.');
         } else if (res.conflito) {
           if (autosaveLabel) autosaveLabel.textContent = 'Conflito de edição';
           if (autosaveDot) autosaveDot.style.background = '#dc2626';
-          alert('Atenção: ' + res.erro);
+          showLock('Atenção: ' + res.erro + '. Seu texto continua salvo neste navegador; combine com a pessoa antes de salvar de novo.');
         }
       })
       .catch(function () {
@@ -1958,7 +2134,8 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
     fetch(base + '/admin/api-autosave.php', { method: 'POST', body: fd })
       .then(function (r) { return r.json(); })
       .then(function (res) {
-        if (res.bloqueado) alert('Atenção: Esta matéria está sendo editada simultaneamente por ' + res.editor_nome + '.');
+        if (res.bloqueado) showLock('Esta matéria está sendo editada agora por ' + res.editor_nome + '. Evite editar ao mesmo tempo para não sobrescrever o trabalho dele(a).');
+        else hideLock();
       }).catch(function () {});
   }
 
@@ -1974,7 +2151,7 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
 
   /* ---- 11. Paleta de comandos (Ctrl+K) & Ajuda (?) ---- */
   var commands = [
-    { label: 'Salvar rascunho rápido', kbd: 'Ctrl+S', run: triggerAutosave },
+    { label: 'Salvar rascunho rápido', kbd: 'Ctrl+S', run: function () { triggerAutosave(true); } },
     { label: 'Enviar para revisão', kbd: '', run: function () { var b = document.createElement('input'); b.type = 'hidden'; b.name = 'acao_salvar'; b.value = 'revisao'; form.appendChild(b); form.submit(); } },
     { label: 'Alternar pré-visualização', kbd: 'Ctrl+P', run: function () { setEditorMode(currentMode === 'edit' ? 'split' : 'edit'); } },
     { label: 'Alternar painel lateral', kbd: 'Ctrl+.', run: function () { setDrawerOpen(!shell.classList.contains('is-drawer-open')); } },
@@ -2025,7 +2202,7 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
       e.preventDefault(); setDrawerOpen(!shell.classList.contains('is-drawer-open')); return;
     }
     if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
-      e.preventDefault(); triggerAutosave(); return;
+      e.preventDefault(); triggerAutosave(true); return;
     }
     if ((e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 'P')) {
       e.preventDefault(); setEditorMode(currentMode === 'edit' ? 'split' : (currentMode === 'split' ? 'preview' : 'edit')); return;
@@ -2037,6 +2214,69 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
       if (window.farolModal) window.farolModal.open('modal-ed-help');
     }
   }, true);
+
+  /* ---- 12. Devolver para ajustes (orientador) ---- */
+  var btnDevolver = document.getElementById('btn-devolver-ajustes');
+  if (btnDevolver) {
+    btnDevolver.addEventListener('click', function () {
+      var txt = window.prompt('Descreva o que o autor precisa ajustar (ficará como nota na matéria):');
+      if (txt === null) return;
+      txt = txt.trim();
+      if (!txt) { alert('Escreva os ajustes pedidos.'); return; }
+      syncWysiwygToTextarea();
+      var n = document.createElement('input'); n.type = 'hidden'; n.name = 'nota_ajustes'; n.value = txt; form.appendChild(n);
+      var a = document.createElement('input'); a.type = 'hidden'; a.name = 'acao_salvar'; a.value = 'ajustes'; form.appendChild(a);
+      form.submit();
+    });
+  }
+
+  /* ---- 13. Rascunho local de segurança (queda de internet, aba fechada sem querer) ---- */
+  var LOCAL_PREFIX = 'farol_rascunho_';
+  var SAVE_OK = <?= ($mensagem !== '' && $erro === '') ? 'true' : 'false' ?>;
+  function localKey() { return LOCAL_PREFIX + (noticiaId > 0 ? noticiaId : 'novo'); }
+  function limparRascunhoLocal() {
+    try { localStorage.removeItem(localKey()); localStorage.removeItem(LOCAL_PREFIX + 'novo'); } catch (e) {}
+  }
+  window.limparRascunhoLocal = limparRascunhoLocal;
+  function semEspacos(t) { return String(t || '').replace(/\s+/g, ''); }
+
+  function guardarRascunhoLocal() {
+    if (isHtmlView) syncTextareaToWysiwyg();
+    var d = { t: Date.now(), titulo: campoTitulo ? campoTitulo.value : '', subtitulo: campoSubtitulo ? campoSubtitulo.value : '', conteudo: corpoAtual() };
+    if (!d.titulo.trim() && !(wysiwyg.textContent || '').trim()) return;
+    try { localStorage.setItem(localKey(), JSON.stringify(d)); } catch (e) {}
+  }
+  var tLocal = null;
+  form.addEventListener('input', function () { clearTimeout(tLocal); tLocal = setTimeout(guardarRascunhoLocal, 1500); });
+
+  (function oferecerRestauracao() {
+    if (SAVE_OK) { limparRascunhoLocal(); return; }
+    var bruto = null, d = null;
+    try { bruto = localStorage.getItem(localKey()); } catch (e) {}
+    if (!bruto) return;
+    try { d = JSON.parse(bruto); } catch (e) { return; }
+    if (!d || !d.t || (Date.now() - d.t) > 7 * 24 * 3600 * 1000) { limparRascunhoLocal(); return; }
+    var igual = semEspacos(d.titulo) === semEspacos(campoTitulo ? campoTitulo.value : '') &&
+                semEspacos(d.subtitulo) === semEspacos(campoSubtitulo ? campoSubtitulo.value : '') &&
+                semEspacos(d.conteudo) === semEspacos(corpoAtual());
+    if (igual) return;
+    var banner = document.getElementById('ed-restore-banner'), txt = document.getElementById('ed-restore-text');
+    if (!banner || !txt) return;
+    var quando = new Date(d.t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    txt.textContent = 'Encontramos um rascunho não salvo deste navegador (' + quando + '). Quer restaurar?';
+    banner.style.display = 'flex';
+    document.getElementById('ed-restore-yes').addEventListener('click', function () {
+      if (campoTitulo) { campoTitulo.value = d.titulo || ''; campoTitulo.dispatchEvent(new Event('input', { bubbles: true })); }
+      if (campoSubtitulo) { campoSubtitulo.value = d.subtitulo || ''; campoSubtitulo.dispatchEvent(new Event('input', { bubbles: true })); }
+      wysiwyg.innerHTML = d.conteudo || '';
+      wysiwyg.dispatchEvent(new Event('input', { bubbles: true }));
+      banner.style.display = 'none';
+      if (window.farolToast) window.farolToast('Rascunho local restaurado. Salve para guardar no servidor.');
+    });
+    document.getElementById('ed-restore-no').addEventListener('click', function () {
+      limparRascunhoLocal(); banner.style.display = 'none';
+    });
+  })();
 
   form.addEventListener('submit', function () { syncWysiwygToTextarea(); });
 })();
@@ -2411,6 +2651,89 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
     if (box) { box.style.display = 'none'; box.innerHTML = ''; }
   };
 
+  // ---- Aplicação da IA no corpo SEM perder intertítulos, imagens, links e citações ----
+  var corpoAntesIA = null;
+
+  // Parágrafos de texto do editor (filhos diretos <p> ou <div> sem blocos dentro)
+  function paragrafosEditaveis() {
+    var w = document.getElementById('wysiwyg-editor');
+    if (!w) return [];
+    return Array.prototype.filter.call(w.children, function (el) {
+      var tag = el.tagName;
+      if (tag !== 'P' && !(tag === 'DIV' && !el.querySelector('p,div,h1,h2,h3,h4,ul,ol,figure,blockquote,table'))) return false;
+      return (el.textContent || '').trim() !== '';
+    });
+  }
+
+  function textoDosParagrafos() {
+    var w = document.getElementById('wysiwyg-editor');
+    var ps = paragrafosEditaveis();
+    if (!ps.length) return w ? (w.innerText || w.textContent || '').trim() : '';
+    return ps.map(function (p) { return p.textContent.trim(); }).join('\n\n');
+  }
+
+  function paragrafoHtml(texto) {
+    return esc(texto.trim()).replace(/\n/g, '<br>');
+  }
+
+  function aplicarCorpoPreservando(textoIA) {
+    var w = document.getElementById('wysiwyg-editor');
+    var htmlTa = document.getElementById('corpo-materia-html');
+    if (!w) return false;
+    if (htmlTa && htmlTa.style.display === 'block') {
+      if (window.farolToast) window.farolToast('⚠️ Volte para o Editor Visual antes de aplicar a sugestão.');
+      return false;
+    }
+    var novos = String(textoIA).split(/\n{2,}/).map(function (t) { return t.trim(); }).filter(Boolean);
+    if (!novos.length) return false;
+    var originais = paragrafosEditaveis();
+    corpoAntesIA = w.innerHTML;
+
+    if (!originais.length) {
+      w.insertAdjacentHTML('beforeend', novos.map(function (t) { return '<p>' + paragrafoHtml(t) + '</p>'; }).join(''));
+    } else if (novos.length === originais.length) {
+      // Mesmo número de parágrafos: troca só os que mudaram; o resto (negrito, links) permanece intacto
+      originais.forEach(function (p, i) {
+        if (p.textContent.trim() !== novos[i]) p.innerHTML = paragrafoHtml(novos[i]);
+      });
+    } else {
+      // Número diferente: reescreve só os parágrafos; títulos, imagens, listas e citações continuam no texto
+      var ref = originais[0];
+      novos.forEach(function (t) {
+        var np = document.createElement('p');
+        np.innerHTML = paragrafoHtml(t);
+        ref.parentNode.insertBefore(np, ref);
+      });
+      originais.forEach(function (p) { p.remove(); });
+      if (window.farolToast) window.farolToast('ℹ️ A IA mudou o número de parágrafos: confira a posição dos intertítulos e imagens.');
+    }
+    w.dispatchEvent(new Event('input', { bubbles: true }));
+    if (typeof triggerPreviewUpdate === 'function') triggerPreviewUpdate(true);
+    return true;
+  }
+
+  function mostrarDesfazerCorpo() {
+    var box = document.getElementById('ai-inline-corpo');
+    if (!box) return;
+    box.style.display = 'block';
+    box.innerHTML =
+      '<div class="ai-inline-box__head">' +
+      '  <span>✨ Melhoria aplicada ao texto</span>' +
+      '  <span><button type="button" class="ai-inline-item__apply" onclick="desfazerCorpoIA()">Desfazer</button> ' +
+      '  <button type="button" class="ai-inline-box__close" onclick="fecharInline(\'corpo\')" aria-label="Fechar">×</button></span>' +
+      '</div>';
+  }
+
+  window.desfazerCorpoIA = function () {
+    var w = document.getElementById('wysiwyg-editor');
+    if (!w || corpoAntesIA === null) return;
+    w.innerHTML = corpoAntesIA;
+    corpoAntesIA = null;
+    w.dispatchEvent(new Event('input', { bubbles: true }));
+    fecharInline('corpo');
+    if (window.farolToast) window.farolToast('Texto anterior restaurado.');
+  };
+
   window.aplicarInline = function (campo, idx) {
     var lista = inlineCache[campo] || [];
     var item = lista[idx];
@@ -2423,25 +2746,77 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
         el.dispatchEvent(new Event('input', { bubbles: true }));
       }
     } else if (campo === 'corpo') {
-      var wysiwyg = document.getElementById('wysiwyg-editor');
-      var htmlTa  = document.getElementById('corpo-materia-html');
-      var paragrafos = item.texto.split(/\n{2,}/).map(function (p) {
-        return '<p>' + esc(p.trim()).replace(/\n/g, '<br>') + '</p>';
-      }).join('\n');
-      if (wysiwyg) {
-        wysiwyg.innerHTML = paragrafos;
-        wysiwyg.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-      if (htmlTa) {
-        htmlTa.value = paragrafos;
-        htmlTa.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-      if (typeof updateWordCount === 'function') updateWordCount();
-      if (typeof triggerPreviewUpdate === 'function') triggerPreviewUpdate(true);
+      if (!aplicarCorpoPreservando(item.texto)) return;
+      mostrarDesfazerCorpo();
+      if (window.farolToast) window.farolToast('✨ Melhoria aplicada! Use "Desfazer" se não gostar.');
+      return;
     }
 
     fecharInline(campo);
     if (window.farolToast) window.farolToast('✨ Melhoria aplicada!');
+  };
+
+  // ---- Sugestões de IA para meta description e palavras-chave (aba SEO) ----
+  var metaCache = {};
+  window.sugerirMetaIA = function (campo, btn) {
+    var box = document.getElementById('ai-inline-' + campo);
+    if (!box) return;
+    var tit = ((document.querySelector('[name="titulo"]') || {}).value || '').trim();
+    var sub = ((document.querySelector('[name="subtitulo"]') || {}).value || '').trim();
+    var corpo = textoDosParagrafos();
+    if (!tit && !corpo) {
+      if (window.farolToast) window.farolToast('⚠️ Escreva o título ou o texto antes de pedir sugestões.');
+      return;
+    }
+    var catSel = document.getElementById('campo-categoria');
+    var catNome = catSel && catSel.selectedIndex >= 0 ? catSel.options[catSel.selectedIndex].text : '';
+    var rotulo = campo === 'meta_desc' ? 'Sugestões de descrição' : 'Sugestões de palavras-chave';
+    if (btn) btn.disabled = true;
+    box.style.display = 'block';
+    box.innerHTML = '<div class="ai-inline-box__head"><span>✨ ' + esc(rotulo) + '…</span></div><div style="font-size:12.5px">Gerando opções…</div>';
+
+    fetch((window.FAROL_BASE_URL || '') + '/admin/api-ai-assistant.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        csrf_token: window.FAROL_CSRF || '',
+        tipo_conteudo: campo,
+        modo: 'gerar',
+        assunto: (corpo || sub || tit).slice(0, 1500),
+        informacoes: 'Título: ' + tit + (sub ? '\nSubtítulo: ' + sub : ''),
+        estilo: 'jornalistico',
+        nome_jornal: 'O Farol',
+        tema_edicao: catNome
+      })
+    })
+    .then(function (r) { return r.json(); })
+    .then(function (data) {
+      if (btn) btn.disabled = false;
+      if (data.erro || !data.sugestoes || !data.sugestoes.length) {
+        box.innerHTML = '<div class="ai-inline-box__head"><span>⚠️ Não foi possível gerar</span><button type="button" class="ai-inline-box__close" onclick="fecharInline(\'' + campo + '\')">×</button></div><div style="font-size:12.5px;color:#b91c1c">' + esc(data.erro || 'Tente novamente em instantes.') + '</div>';
+        return;
+      }
+      metaCache[campo] = data.sugestoes.slice(0, 3);
+      box.innerHTML = '<div class="ai-inline-box__head"><span>✨ ' + esc(rotulo) + '</span><button type="button" class="ai-inline-box__close" onclick="fecharInline(\'' + campo + '\')" aria-label="Fechar">×</button></div>' +
+        '<div class="ai-inline-list">' + metaCache[campo].map(function (s, idx) {
+          return '<div class="ai-inline-item"><div class="ai-inline-item__text">' + esc(s.texto) + '</div>' +
+                 '<button type="button" class="ai-inline-item__apply" onclick="aplicarMetaIA(\'' + campo + '\',' + idx + ')">Aplicar</button></div>';
+        }).join('') + '</div>';
+    })
+    .catch(function () {
+      if (btn) btn.disabled = false;
+      box.innerHTML = '<div style="font-size:12.5px;color:#b91c1c">Erro de conexão. Tente novamente.</div>';
+    });
+  };
+
+  window.aplicarMetaIA = function (campo, idx) {
+    var item = (metaCache[campo] || [])[idx];
+    var el = document.getElementById(campo === 'meta_desc' ? 'campo-meta-desc' : 'campo-meta-keywords');
+    if (!item || !el) return;
+    el.value = String(item.texto).trim();
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    fecharInline(campo);
+    if (window.farolToast) window.farolToast('✨ Sugestão aplicada!');
   };
 
   window.sugerirInline = function (campo, acao, btn) {
@@ -2455,7 +2830,7 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
 
     var tituloAtual = titEl ? titEl.value.trim() : '';
     var subAtual    = subEl ? subEl.value.trim() : '';
-    var corpoAtual  = wysiwyg ? (wysiwyg.innerText || wysiwyg.textContent || '').trim() : '';
+    var corpoAtual  = wysiwyg ? textoDosParagrafos() : '';
     var catNome     = catSel && catSel.selectedIndex >= 0 ? catSel.options[catSel.selectedIndex].text : '';
 
     var textoAlvo = campo === 'titulo' ? tituloAtual : (campo === 'subtitulo' ? subAtual : corpoAtual);

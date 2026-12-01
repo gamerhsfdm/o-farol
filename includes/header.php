@@ -40,14 +40,27 @@ $js_version = (int)@filemtime(__DIR__ . '/../assets/js/portal.js');
   <meta name="theme-color" content="#0e3a4b">
 
   <!-- Open Graph / Redes Sociais -->
-  <meta property="og:type" content="article">
+  <meta property="og:type" content="<?= e($page_og_type ?? 'website') ?>">
   <meta property="og:title" content="<?= isset($page_title) ? e($page_title) : e($settings['site_nome']) ?>">
   <meta property="og:description" content="<?= isset($page_desc) ? e($page_desc) : e($settings['site_descricao']) ?>">
   <?php if (!empty($page_image)): ?>
     <meta property="og:image" content="<?= (str_starts_with($page_image, 'http://') || str_starts_with($page_image, 'https://')) ? e($page_image) : BASE_URL . '/' . e(ltrim($page_image, '/')) ?>">
   <?php endif; ?>
-  <meta property="og:url" content="<?= BASE_URL . '/' . e(ltrim($_SERVER['REQUEST_URI'] ?? '', '/')) ?>">
+  <meta property="og:url" content="<?= isset($page_canonical) ? e($page_canonical) : BASE_URL . '/' . e(ltrim($_SERVER['REQUEST_URI'] ?? '', '/')) ?>">
   <meta property="og:site_name" content="<?= e($settings['site_nome']) ?>">
+  <meta name="twitter:card" content="<?= !empty($page_image) ? 'summary_large_image' : 'summary' ?>">
+  <meta name="twitter:title" content="<?= isset($page_title) ? e($page_title) : e($settings['site_nome']) ?>">
+  <meta name="twitter:description" content="<?= isset($page_desc) ? e($page_desc) : e($settings['site_descricao']) ?>">
+  <?php if (isset($page_canonical)): ?>
+    <link rel="canonical" href="<?= e($page_canonical) ?>">
+  <?php endif; ?>
+  <?php if (!empty($page_noindex)): ?>
+    <meta name="robots" content="noindex, nofollow">
+  <?php endif; ?>
+  <link rel="alternate" type="application/rss+xml" title="<?= e($settings['site_nome']) ?>" href="<?= BASE_URL ?>/feed.xml">
+  <?php if (!empty($page_jsonld) && is_array($page_jsonld)): ?>
+    <script type="application/ld+json"><?= json_encode($page_jsonld, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
+  <?php endif; ?>
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

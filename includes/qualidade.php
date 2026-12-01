@@ -250,3 +250,17 @@ function farol_sincronizar_fontes(PDO $pdo, int $noticia_id, array $ids): void
         error_log('[O Farol] Falha ao sincronizar fontes: ' . $e->getMessage());
     }
 }
+
+/** Chaves aceitas na checagem de fatos do editor. */
+const FAROL_CHECAGEM_CHAVES = ['fontes', 'citacoes', 'ortografia', 'direitos', 'creditos'];
+
+/** Valida o JSON da checagem de fatos: só chaves conhecidas, valores verdadeiro/falso. */
+function farol_checagem_normalizar(string $json): string
+{
+    $d = json_decode($json, true);
+    $limpo = [];
+    foreach (FAROL_CHECAGEM_CHAVES as $k) {
+        $limpo[$k] = is_array($d) && !empty($d[$k]);
+    }
+    return json_encode($limpo, JSON_UNESCAPED_UNICODE) ?: '{}';
+}

@@ -101,9 +101,66 @@ if ($action === 'autosave') {
                 }
             }
 
-            // Atualiza rascunho sem alterar status publicado/agendado se já estiver
-            $stmtUp = $pdo->prepare("UPDATE noticias SET titulo = ?, subtitulo = ?, conteudo = ?, editando_por = ?, editando_em = NOW(), atualizado_em = NOW() WHERE id = ?");
-            $stmtUp->execute([$titulo, $subtitulo, $conteudo, $usuario_id, $noticia_id]);
+            // Matéria já no ar: o autosave NÃO mexe nela (o leitor veria o texto pela metade).
+            // O editor orienta a usar "Atualizar publicação".
+            $stSt = $pdo->prepare("SELECT status FROM noticias WHERE id = ?");
+            $stSt->execute([$noticia_id]);
+            if ((string)$stSt->fetchColumn() === 'publicado') {
+                echo json_encode([
+                    'sucesso' => true,
+                    'ignorado' => true,
+                    'id' => $noticia_id,
+                    'salvo_em' => date('H:i:s'),
+                    'mensagem' => 'Matéria publicada: use "Atualizar publicação" para salvar.'
+                ]);
+                exit;
+            }
+
+            // Campos básicos + demais campos do formulário (lista fixa: nunca monta SQL com nomes vindos do cliente)
+            $sets = ['titulo = ?', 'subtitulo = ?', 'conteudo = ?'];
+            $vals = [$titulo, $subtitulo, $conteudo];
+            foreach (['chapeu', 'citacao_destaque', 'citacao_autor', 'imagem_capa', 'legenda_capa', 'credito_foto', 'meta_keywords', 'meta_description', 'professor_orientador'] as $campo) {
+                if (array_key_exists($campo, $_POST)) {
+                    $sets[] = "$campo = ?";
+                    $vals[] = trim((string)$_POST[$campo]);
+                }
+            }
+            if ($categoria_id > 0 && isset($_POST['categoria_id'])) {
+                $sets[] = 'categoria_id = ?';
+                $vals[] = $categoria_id;
+            }
+            if (array_key_exists('edicao_id', $_POST)) {
+                $sets[] = 'edicao_id = ?';
+                $vals[] = !empty($_POST['edicao_id']) ? (int)$_POST['edicao_id'] : null;
+            }
+            if (isset($_POST['tempo_leitura'])) {
+                $sets[] = 'tempo_leitura = ?';
+                $vals[] = max(1, min(60, (int)$_POST['tempo_leitura']));
+            }
+            $sets[] = 'editando_por = ?';
+            $sets[] = 'editando_em = NOW()';
+            $sets[] = 'atualizado_em = NOW()';
+            $vals[] = $usuario_id;
+            $vals[] = $noticia_id;
+            $pdo->prepare('UPDATE noticias SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($vals);
+
+            // Autores (só sincroniza quando há ao menos um marcado, para nunca apagar por engano)
+            $autores_post = array_values(array_filter(array_map('intval', (array)($_POST['autores_ids'] ?? []))));
+            if ($autores_post) {
+                $pdo->prepare('DELETE FROM noticia_autores WHERE noticia_id = ?')->execute([$noticia_id]);
+                $stAut = $pdo->prepare('INSERT IGNORE INTO noticia_autores (noticia_id, autor_id) VALUES (?, ?)');
+                foreach ($autores_post as $aId) {
+                    $stAut->execute([$noticia_id, $aId]);
+                }
+            }
+            // Fontes consultadas
+            if (isset($_POST['fontes_form']) && function_exists('farol_sincronizar_fontes')) {
+                farol_sincronizar_fontes($pdo, $noticia_id, array_map('intval', (array)($_POST['fontes_ids'] ?? [])));
+            }
+            // Checagem de fatos (JSON com chaves conhecidas)
+            if (isset($_POST['checagem_fatos']) && function_exists('farol_coluna_existe') && farol_coluna_existe($pdo, 'noticias', 'checagem_fatos')) {
+                $pdo->prepare('UPDATE noticias SET checagem_fatos = ? WHERE id = ?')->execute([farol_checagem_normalizar((string)$_POST['checagem_fatos']), $noticia_id]);
+            }
 
             echo json_encode([
                 'sucesso' => true,

@@ -176,6 +176,45 @@ $page_title = $noticia['titulo'];
 $page_desc = !empty($noticia['meta_description']) ? $noticia['meta_description'] : $noticia['subtitulo'];
 $page_keywords = $noticia['meta_keywords'] ?? '';
 $page_image = $noticia['imagem_capa'] ?? '';
+
+// SEO: URL canônica, dados estruturados (NewsArticle) e bloqueio de indexação de prévias
+$page_canonical = BASE_URL . '/noticia/' . rawurlencode((string)$noticia['slug']);
+$page_og_type = 'article';
+$page_noindex = ($noticia['status'] ?? '') !== 'publicado';
+$__img_abs = '';
+if (!empty($noticia['imagem_capa'])) {
+    $__ic = (string)$noticia['imagem_capa'];
+    $__img_abs = (str_starts_with($__ic, 'http://') || str_starts_with($__ic, 'https://')) ? $__ic : BASE_URL . '/' . ltrim($__ic, '/');
+}
+$__cfg = get_site_settings();
+$page_jsonld = [
+    '@context' => 'https://schema.org',
+    '@type' => 'NewsArticle',
+    'mainEntityOfPage' => ['@type' => 'WebPage', '@id' => $page_canonical],
+    'headline' => mb_substr((string)$noticia['titulo'], 0, 110),
+    'description' => trim(strip_tags((string)$page_desc)),
+    'inLanguage' => 'pt-BR',
+    'articleSection' => (string)($noticia['categoria_nome'] ?? ''),
+    'author' => array_map(static fn($a) => ['@type' => 'Person', 'name' => (string)$a['nome']], $autores ?: []),
+    'publisher' => [
+        '@type' => 'Organization',
+        'name' => (string)($__cfg['site_nome'] ?? 'O FAROL'),
+        'logo' => ['@type' => 'ImageObject', 'url' => BASE_URL . '/assets/images/logo-farol.png'],
+    ],
+];
+if (!empty($noticia['publicado_em'])) {
+    $page_jsonld['datePublished'] = date('c', strtotime((string)$noticia['publicado_em']));
+}
+$page_jsonld['dateModified'] = date('c', strtotime((string)($noticia['atualizado_em'] ?? $noticia['publicado_em'] ?? 'now')));
+if ($__img_abs !== '') {
+    $page_jsonld['image'] = [$__img_abs];
+}
+if (!empty($noticia['meta_keywords'])) {
+    $page_jsonld['keywords'] = (string)$noticia['meta_keywords'];
+}
+if (empty($page_jsonld['author'])) {
+    unset($page_jsonld['author']);
+}
 require_once __DIR__ . '/includes/header.php';
 ?>
 
