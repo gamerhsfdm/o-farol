@@ -133,8 +133,9 @@ $rotulos = [
 $meses = ['', 'JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
 ?>
 
-<?= ui_page_header('Visão geral', 'Acompanhe o ritmo da redação e as principais métricas do jornal.',
-    '<a href="' . BASE_URL . '/admin/editor.php" class="btn btn--primary">' . ui_icon('plus') . ' Nova notícia</a>') ?>
+<?= ui_page_header('Redação hoje', 'Ritmo de publicações, pendências e atividade recente do jornal.',
+    '<a href="' . BASE_URL . '/admin/noticias.php" class="btn">' . ui_icon('news', 'ic--sm') . ' Notícias</a>'
+    . '<a href="' . BASE_URL . '/admin/editor.php" class="btn btn--primary">' . ui_icon('plus', 'ic--sm') . ' Nova notícia</a>') ?>
 
 <?php if ($erro_carga !== ''): ?>
   <?= ui_load_error($erro_carga) ?>
@@ -164,111 +165,124 @@ $meses = ['', 'JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OU
   </div>
 </div>
 
-<!-- Publicações por dia + categorias -->
-<div class="split split--wide split--stretch mb-6">
-  <div class="card">
-    <div class="card__head">
-      <div>
-        <div class="card__title">Publicações por dia</div>
-        <div class="card__sub"><?= $total_14 ?> publicaç<?= $total_14 === 1 ? 'ão' : 'ões' ?> nos últimos 14 dias</div>
-      </div>
-    </div>
-    <div class="card__body">
-      <?php if ($total_14 === 0): ?>
-        <?= ui_empty('chart', 'Sem publicações no período', 'Quando houver notícias publicadas nos últimos 14 dias, o gráfico aparecerá aqui.') ?>
-      <?php else: ?>
-        <div class="bars" role="img" aria-label="Publicações por dia nos últimos 14 dias">
-          <?php foreach ($dias as $dia => $qtd): ?>
-            <div class="bars__col" title="<?= e(date('d/m/Y', strtotime($dia))) ?>: <?= $qtd ?>">
-              <div class="bars__bar-wrap">
-                <div class="bars__bar" style="height: <?= $qtd > 0 ? round($qtd / $max_dia * 88) : 0 ?>%"><?php if ($qtd > 0): ?><span class="bars__val"><?= $qtd ?></span><?php endif; ?></div>
-              </div>
-              <div class="bars__lbl"><?= e(date('d/m', strtotime($dia))) ?></div>
-            </div>
-          <?php endforeach; ?>
-        </div>
-      <?php endif; ?>
-    </div>
-  </div>
+<!-- Grade Editorial Assimétrica -->
+<div class="dash-grid">
 
-  <div class="card">
-    <div class="card__head">
-      <div>
-        <div class="card__title">Por categoria</div>
-        <div class="card__sub"><?= $total_noticias ?> notícias distribuídas</div>
-      </div>
-    </div>
-    <div class="card__body">
-      <?php if ($total_cat === 0): ?>
-        <?= ui_empty('folder', 'Nenhuma notícia categorizada', 'A distribuição aparece quando houver notícias nas categorias.') ?>
-      <?php else: ?>
-        <div class="cat-bars">
-          <?php foreach ($por_categoria as $c):
-            $pct_c = $total_cat > 0 ? round(((int)$c['qtd'] / $total_cat) * 100) : 0;
-          ?>
-            <div class="cat-bar-row">
-              <div class="cat-bar-row__top">
-                <span class="cat-bar-row__name">
-                  <i class="legend__dot" style="background: <?= e($c['_cor']) ?>"></i>
-                  <span class="truncate-1"><?= e($c['nome']) ?></span>
-                </span>
-                <span class="cat-bar-row__val"><?= (int)$c['qtd'] ?> <span class="muted" style="font-weight:400">(<?= $pct_c ?>%)</span></span>
-              </div>
-              <div class="cat-bar-row__track">
-                <div class="cat-bar-row__fill" style="width: <?= $pct_c ?>%; background: <?= e($c['_cor']) ?>"></div>
-              </div>
-            </div>
-          <?php endforeach; ?>
+  <!-- Coluna Principal: Ritmo + Últimas notícias -->
+  <div class="dash-col">
+    <div class="card">
+      <div class="card__head">
+        <div>
+          <div class="card__title">Ritmo de publicações</div>
+          <div class="card__sub"><?= $total_14 ?> publicaç<?= $total_14 === 1 ? 'ão' : 'ões' ?> nos últimos 14 dias</div>
         </div>
-      <?php endif; ?>
-    </div>
-  </div>
-</div>
-
-<!-- Últimas notícias + agenda + atividade -->
-<div class="split split--wide split--stretch">
-  <div class="card card--flush">
-    <div class="card__head">
-      <div>
-        <div class="card__title">Últimas notícias</div>
-        <div class="card__sub">Conteúdos cadastrados recentemente</div>
+        <span class="badge badge--plain">14 dias</span>
       </div>
-      <a href="<?= BASE_URL ?>/admin/noticias.php" class="link text-sm">Ver todas</a>
-    </div>
-    <?php if (empty($ultimas)): ?>
-      <?= ui_empty('news', 'Nenhuma notícia cadastrada', 'Crie a primeira reportagem para começar a alimentar o jornal.',
-          '<a href="' . BASE_URL . '/admin/editor.php" class="btn btn--primary">' . ui_icon('plus') . ' Nova notícia</a>') ?>
-    <?php else: ?>
-      <div class="list">
-        <?php foreach ($ultimas as $n): ?>
-          <?php $capa = $n['imagem_capa'] ?? ''; ?>
-          <div class="list__item">
-            <?php if (!empty($capa)): ?>
-              <img src="<?= BASE_URL ?>/<?= e((string)$capa) ?>" alt="" class="thumb" loading="lazy">
-            <?php else: ?>
-              <div class="thumb"></div>
-            <?php endif; ?>
-            <div class="grow">
-              <a href="<?= BASE_URL ?>/admin/editor.php?id=<?= (int)$n['id'] ?>" class="cell__title truncate-1" style="display:block"><?= e($n['titulo']) ?></a>
-              <div class="cell__meta"><?= e($n['categoria_nome']) ?> · <?= e(ui_date($n['criado_em'] ?? null)) ?></div>
-            </div>
-            <?= ui_news_status($n['status'] ?? '') ?>
+      <div class="card__body">
+        <?php if ($total_14 === 0): ?>
+          <div class="dash-empty-inline" style="padding:12px 0">
+            <span>Sem publicações registradas nos últimos 14 dias.</span>
+            <a href="<?= BASE_URL ?>/admin/editor.php" class="link">Escrever reportagem &rarr;</a>
           </div>
-        <?php endforeach; ?>
+        <?php else: ?>
+          <div class="bars" role="img" aria-label="Publicações por dia nos últimos 14 dias">
+            <?php foreach ($dias as $dia => $qtd): ?>
+              <div class="bars__col" title="<?= e(date('d/m/Y', strtotime($dia))) ?>: <?= $qtd ?>">
+                <div class="bars__bar-wrap">
+                  <div class="bars__bar" style="height: <?= $qtd > 0 ? round($qtd / $max_dia * 88) : 0 ?>%"><?php if ($qtd > 0): ?><span class="bars__val"><?= $qtd ?></span><?php endif; ?></div>
+                </div>
+                <div class="bars__lbl"><?= e(date('d/m', strtotime($dia))) ?></div>
+              </div>
+            <?php endforeach; ?>
+          </div>
+        <?php endif; ?>
       </div>
-    <?php endif; ?>
+    </div>
+
+    <div class="card card--flush">
+      <div class="card__head">
+        <div>
+          <div class="card__title">Últimas notícias</div>
+          <div class="card__sub">Conteúdos cadastrados recentemente</div>
+        </div>
+        <a href="<?= BASE_URL ?>/admin/noticias.php" class="link text-sm">Ver todas &rarr;</a>
+      </div>
+      <?php if (empty($ultimas)): ?>
+        <?= ui_empty('news', 'Nenhuma notícia cadastrada', 'Crie a primeira reportagem para começar a alimentar o jornal.',
+            '<a href="' . BASE_URL . '/admin/editor.php" class="btn btn--primary">' . ui_icon('plus') . ' Nova notícia</a>') ?>
+      <?php else: ?>
+        <div class="list">
+          <?php foreach ($ultimas as $n): ?>
+            <?php $capa = $n['imagem_capa'] ?? ''; ?>
+            <div class="list__item">
+              <?php if (!empty($capa)): ?>
+                <img src="<?= BASE_URL ?>/<?= e((string)$capa) ?>" alt="" class="thumb" loading="lazy">
+              <?php else: ?>
+                <div class="thumb"><?= ui_icon('image', 'ic--sm') ?></div>
+              <?php endif; ?>
+              <div class="grow">
+                <a href="<?= BASE_URL ?>/admin/editor.php?id=<?= (int)$n['id'] ?>" class="cell__title clamp-2"><?= e($n['titulo']) ?></a>
+                <div class="cell__meta"><?= e($n['categoria_nome']) ?> · <?= e(ui_date($n['criado_em'] ?? null)) ?></div>
+              </div>
+              <?= ui_news_status($n['status'] ?? '') ?>
+            </div>
+          <?php endforeach; ?>
+        </div>
+      <?php endif; ?>
+    </div>
   </div>
 
-  <div class="stack">
+  <!-- Coluna Lateral: Categorias + Agenda + Atividade -->
+  <div class="dash-col">
+    <div class="card">
+      <div class="card__head">
+        <div>
+          <div class="card__title">Por categoria</div>
+          <div class="card__sub"><?= $total_noticias ?> notícias distribuídas</div>
+        </div>
+        <a href="<?= BASE_URL ?>/admin/categorias.php" class="link text-sm">Gerenciar</a>
+      </div>
+      <div class="card__body">
+        <?php if ($total_cat === 0): ?>
+          <div class="dash-empty-inline" style="padding:4px 0">
+            <span>Nenhuma notícia categorizada ainda.</span>
+          </div>
+        <?php else: ?>
+          <div class="cat-bars">
+            <?php foreach ($por_categoria as $c):
+              $pct_c = $total_cat > 0 ? round(((int)$c['qtd'] / $total_cat) * 100) : 0;
+            ?>
+              <div class="cat-bar-row">
+                <div class="cat-bar-row__top">
+                  <span class="cat-bar-row__name">
+                    <i class="legend__dot" style="background: <?= e($c['_cor']) ?>"></i>
+                    <span class="truncate-1"><?= e($c['nome']) ?></span>
+                  </span>
+                  <span class="cat-bar-row__val"><?= (int)$c['qtd'] ?> <span class="muted" style="font-weight:400">(<?= $pct_c ?>%)</span></span>
+                </div>
+                <div class="cat-bar-row__track">
+                  <div class="cat-bar-row__fill" style="width: <?= $pct_c ?>%; background: <?= e($c['_cor']) ?>"></div>
+                </div>
+              </div>
+            <?php endforeach; ?>
+          </div>
+        <?php endif; ?>
+      </div>
+    </div>
+
     <div class="card card--flush">
       <div class="card__head">
         <div>
           <div class="card__title">Próximas publicações</div>
           <div class="card__sub">Agenda editorial</div>
         </div>
+        <a href="<?= BASE_URL ?>/admin/agendamento.php" class="link text-sm">Agenda</a>
       </div>
       <?php if (empty($agenda)): ?>
-        <div class="card__body muted text-sm">Nenhuma notícia agendada.</div>
+        <div class="dash-empty-inline">
+          <span>Nenhuma publicação agendada.</span>
+          <a href="<?= BASE_URL ?>/admin/agendamento.php" class="btn btn--sm">Agendar</a>
+        </div>
       <?php else: ?>
         <div class="list">
           <?php foreach ($agenda as $a): ?>
@@ -293,23 +307,24 @@ $meses = ['', 'JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OU
         </div>
       </div>
       <?php if (empty($atividades)): ?>
-        <div class="card__body muted text-sm">Nenhuma atividade registrada ainda.</div>
+        <div class="dash-empty-inline"><span>Nenhuma atividade registrada ainda.</span></div>
       <?php else: ?>
-        <div class="timeline">
+        <div class="dash-log">
           <?php foreach ($atividades as $at): ?>
             <?php $rot = $rotulos[$at['acao']] ?? [farol_rotulo_acao((string)$at['acao']), 'info']; ?>
-            <div class="timeline__item">
-              <div class="timeline__dot"><?= ui_icon($rot[1], 'ic--sm') ?></div>
-              <div class="grow">
-                <div class="strong text-sm"><?= e($at['usuario_nome'] ?? 'Sistema') ?> · <?= e($rot[0]) ?></div>
-                <div class="cell__meta"><?= e(ui_ago($at['criado_em'] ?? null)) ?></div>
+            <div class="dash-log__item">
+              <div style="min-width:0">
+                <span class="dash-log__who"><?= e($at['usuario_nome'] ?? 'Sistema') ?></span>
+                <span class="dash-log__act">· <?= e($rot[0]) ?></span>
               </div>
+              <span class="dash-log__time"><?= e(ui_ago($at['criado_em'] ?? null)) ?></span>
             </div>
           <?php endforeach; ?>
         </div>
       <?php endif; ?>
     </div>
   </div>
+
 </div>
 
 <?php require_once __DIR__ . '/footer.php'; ?>

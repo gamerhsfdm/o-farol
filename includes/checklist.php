@@ -65,7 +65,7 @@ function farol_checklist(array $d): array
         ['chave' => 'keywords', 'nivel' => 'recomendado', 'ok' => trim((string)($d['meta_keywords'] ?? '')) !== '',
          'rotulo' => 'Palavras-chave', 'dica' => 'Ajudam a busca interna do portal.'],
         ['chave' => 'fontes', 'nivel' => 'recomendado', 'ok' => $fontes_ok,
-         'rotulo' => 'Pelo menos uma fonte consultada', 'dica' => 'Vincule as fontes na lateral do editor (Banco de fontes).'],
+         'rotulo' => 'Pelo menos uma fonte consultada', 'dica' => 'Registre as fontes consultadas na reportagem.'],
         ['chave' => 'originalidade', 'nivel' => 'recomendado', 'ok' => $simil_ok,
          'rotulo' => 'Texto original (sem trechos repetidos de outras matérias)', 'dica' => isset($d['similaridade']) ? 'Similaridade máxima: ' . (int)$d['similaridade'] . '%.' : 'Use "Verificar originalidade" no editor.'],
         ['chave' => 'acess_imagens', 'nivel' => 'recomendado', 'ok' => $acess['imagens_sem_alt'] === 0,

@@ -3,6 +3,19 @@
 
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
+  <div class="global-search-modal" id="global-search-modal" role="dialog" aria-modal="true" aria-labelledby="global-search-title" hidden>
+    <div class="global-search-modal__panel">
+      <form action="<?= BASE_URL ?>/admin/noticias.php" method="GET" role="search">
+        <div class="global-search-modal__input"><?= ui_icon('search') ?><input type="search" name="q" id="global-search-input" placeholder="Buscar notícias por título ou tema…" autocomplete="off"><kbd>Esc</kbd></div>
+        <div class="global-search-modal__body"><p id="global-search-title">Pesquisa no CMS</p>
+          <button type="submit" class="global-search-option"><span><?= ui_icon('news') ?></span><span><strong>Pesquisar notícias</strong><small>Encontre reportagens pelo título ou assunto</small></span><kbd>↵</kbd></button>
+          <a class="global-search-option" href="<?= BASE_URL ?>/admin/pautas.php"><span><?= ui_icon('inbox') ?></span><span><strong>Abrir pautas</strong><small>Acompanhe sugestões e produção editorial</small></span></a>
+          <a class="global-search-option" href="<?= BASE_URL ?>/admin/editor.php"><span><?= ui_icon('pen') ?></span><span><strong>Nova reportagem</strong><small>Comece uma nova matéria</small></span></a>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <?php
   // Modal do Assistente Editorial com IA (incluído globalmente)
   if (function_exists('ui_icon') && file_exists(__DIR__ . '/includes/modal-ai-assistant.php')) {

@@ -74,6 +74,10 @@
   width: 100%;
   margin-inline: auto;
 }
+.editorial-warnings-bar { position:sticky; top:calc(var(--topbar-h, 56px) + 1px); z-index:30; display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:-24px -32px 18px; padding:10px 32px; background:#fff8e8; border-bottom:1px solid #ead39a; color:#6a4a00; font-size:12.5px; }
+.warning-badge-pill { border:1px solid #d9b957; background:#fffdf6; color:#604300; border-radius:999px; padding:4px 9px; font:inherit; cursor:pointer; }.warning-badge-pill:hover { background:#fff2c8; }
+.ed-workflow { display:flex; margin:0 auto 14px; padding:0; max-width:780px; list-style:none; }.ed-workflow li { flex:1; position:relative; display:grid; justify-items:center; gap:4px; color:var(--faint); font-size:11px; text-align:center; }.ed-workflow li:not(:last-child)::after { content:''; position:absolute; top:11px; left:calc(50% + 14px); width:calc(100% - 28px); height:1px; background:var(--line); }.ed-workflow span { z-index:1; display:grid; place-items:center; width:22px; height:22px; border-radius:50%; background:var(--surface-2); border:1px solid var(--line); }.ed-workflow .is-done span,.ed-workflow .is-current span { background:var(--brand); border-color:var(--brand); color:#fff; }.ed-workflow .is-done::after { background:var(--brand); }.ed-workflow .is-current { color:var(--ink); font-weight:700; }
+.ed-fact-check { display:grid; gap:7px; padding:12px; margin:0; border:1px solid var(--line); border-radius:var(--r); font-size:12px; }.ed-fact-check legend { padding:0 4px; font-weight:700; color:var(--ink); }.ed-fact-check label { cursor:pointer; color:var(--ink-2); }
 .ed-main .paper {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -116,7 +120,7 @@
   display: none;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--r-lg);
+  border-radius: 12px;
   overflow: hidden;
   position: sticky;
   top: calc(var(--topbar-h, 56px) + 64px);
@@ -130,38 +134,40 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 14px;
+  padding: 15px 16px;
   border-bottom: 1px solid var(--line);
-  background: #fbfbfa;
+  background: #fff;
   flex: none;
 }
 .ed-drawer__title {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--muted);
 }
 .ed-tabs {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   border-bottom: 1px solid var(--line);
-  background: #fbfbfa;
-  padding: 2px 8px;
-  gap: 2px 4px;
+  background: #fff;
+  padding: 0 8px;
+  gap: 0 2px;
   flex: none;
 }
 .ed-tab {
   position: relative;
   border: 0;
   background: transparent;
-  padding: 9px 10px;
-  font-size: 12px;
+  min-width: 0;
+  padding: 11px 5px 10px;
+  font-size: 11px;
   font-weight: 500;
   color: var(--muted);
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   cursor: pointer;
-  transition: color 0.12s;
+  transition: color .15s ease, background .15s ease;
 }
 .ed-tab:hover { color: var(--ink); }
 .ed-tab[aria-selected="true"] {
@@ -171,22 +177,32 @@
 .ed-tab[aria-selected="true"]::after {
   content: '';
   position: absolute;
-  left: 6px;
-  right: 6px;
+  left: 7px;
+  right: 7px;
   bottom: 0;
   height: 2px;
-  background: var(--ink);
+  background: var(--brand);
 }
 .ed-drawer__body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 16px;
+  padding: 18px 16px 22px;
 }
 .ed-tabpanel {
   display: grid;
-  gap: 16px;
+  gap: 18px;
 }
+.ed-drawer .field { gap: 7px; }
+.ed-drawer .label { font-size: 12px; font-weight: 650; color: var(--ink-2); }
+.ed-drawer .input, .ed-drawer .select, .ed-drawer .textarea { min-height: 40px; border-radius: 7px; background: #fff; }
+.ed-drawer .textarea { min-height: 76px; }
+.ed-drawer .authors-multiselect-list { border-color: var(--line); border-radius: 7px; padding: 5px 8px; background: #fcfcfb; }
+.ed-drawer .author-checkbox-label { padding: 6px 2px; border-bottom: 1px solid #eee; }
+.ed-drawer .author-checkbox-label:last-child { border-bottom: 0; }
+.ed-drawer .cover-box { overflow:hidden; border-radius:8px; border-color:var(--line); background:#f6f6f3; }
+.ed-drawer .cover-box__empty { min-height:150px; display:grid; place-items:center; color:var(--faint); }
+@media (max-width: 420px) { .ed-tabs { padding-inline:5px; }.ed-tab { font-size:10.5px; padding-inline:3px; } .ed-drawer__body { padding-inline:12px; } }
 .ed-tabpanel[hidden] {
   display: none !important;
 }

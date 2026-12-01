@@ -227,7 +227,7 @@ $tab = static fn(string $chave, string $rotulo, int $n = -1) => '<a href="?filtr
 <?php if ($erro_carga !== ''): ?><?= ui_load_error($erro_carga) ?><?php endif; ?>
 
 <?php if ($pode_gerir): ?>
-<div class="card card--flush" style="margin-bottom:18px">
+<div class="card card--flush pautas-overview" style="margin-bottom:18px">
   <div class="kpi-strip">
     <div class="kpi-cell"><div class="kpi-cell__top"><span>Novas</span><?= ui_icon('inbox', 'ic--sm') ?></div><div class="kpi-cell__val"><?= $contagem['nova'] ?></div><div class="kpi-cell__meta"><?= $contagem['analise'] ?> em análise</div></div>
     <div class="kpi-cell"><div class="kpi-cell__top"><span>Atribuídas</span><?= ui_icon('user-check', 'ic--sm') ?></div><div class="kpi-cell__val"><?= $contagem['atribuida'] ?></div><div class="kpi-cell__meta">aguardando início</div></div>
@@ -236,7 +236,7 @@ $tab = static fn(string $chave, string $rotulo, int $n = -1) => '<a href="?filtr
   </div>
 </div>
 
-<nav class="tabs" aria-label="Filtrar pautas">
+<nav class="tabs pautas-filters" aria-label="Filtrar pautas">
   <?= $tab('todas', 'Todas', count($todas)) ?>
   <?= $tab('novas', 'Novas', $contagem['nova']) ?>
   <?= $tab('analise', 'Em análise', $contagem['analise']) ?>
@@ -246,7 +246,7 @@ $tab = static fn(string $chave, string $rotulo, int $n = -1) => '<a href="?filtr
   <?= $tab('publicadas', 'Publicadas', $contagem['publicada']) ?>
   <?= $tab('recusadas', 'Recusadas', $contagem['recusada']) ?>
 </nav>
-<form method="GET" style="margin:10px 0 16px;display:flex;gap:8px;align-items:center">
+<form method="GET" class="pautas-toolbar">
   <input type="hidden" name="filtro" value="<?= e($filtro) ?>">
   <label class="label" for="f-resp" style="margin:0">Responsável</label>
   <select id="f-resp" name="resp" class="select" style="max-width:240px" onchange="this.form.submit()">
@@ -261,8 +261,8 @@ $tab = static fn(string $chave, string $rotulo, int $n = -1) => '<a href="?filtr
     <?= ui_empty('inbox', $pode_gerir ? 'Nenhuma pauta por aqui' : 'Nenhuma pauta atribuída a você', $pode_gerir ? 'Quando os estudantes enviarem pautas pelo portal, elas aparecerão nesta caixa de entrada.' : 'Quando a redação atribuir uma pauta a você, ela aparece aqui com o prazo.') ?>
   </div>
 <?php else: ?>
-  <div class="split split--even" style="grid-template-columns: minmax(0, 5fr) minmax(0, 7fr)">
-    <div class="stack stack--sm" id="lista-pautas">
+  <div class="split split--even pautas-workspace" style="grid-template-columns: minmax(0, 5fr) minmax(0, 7fr)">
+    <div class="stack stack--sm pautas-inbox" id="lista-pautas">
       <?php foreach ($pautas_lista as $i => $p): [$rot, $tom] = $fases[$p['fase']]; ?>
         <button type="button" class="inbox-item <?= $i === 0 ? 'is-selected' : '' ?>" data-pauta="<?= e((string)json_encode($p, JSON_UNESCAPED_UNICODE)) ?>">
           <span class="avatar avatar--soft"><?= e($p['sigla']) ?></span>
@@ -283,7 +283,7 @@ $tab = static fn(string $chave, string $rotulo, int $n = -1) => '<a href="?filtr
       <?php endforeach; ?>
     </div>
 
-    <div class="card sticky-panel" id="painel-detalhe">
+    <div class="card sticky-panel pauta-detail" id="painel-detalhe">
       <div class="card__body stack">
         <div>
           <span id="d-badges"></span>

@@ -416,8 +416,7 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
     <?= ui_alerts('', '', 'Nenhuma categoria ativa encontrada. Cadastre uma categoria antes de salvar a reportagem.') ?>
   <?php endif; ?>
 
-  <!-- Avisos Visuais de Pendências Editoriais (oculto no modo foco; exibido no badge do Painel) -->
-  <div id="box-avisos-pendencias" class="editorial-warnings-bar" style="display:none !important">
+  <div id="box-avisos-pendencias" class="editorial-warnings-bar" hidden>
     <span style="font-weight:700">Pendências obrigatórias:</span>
     <span id="pendencias-lista" style="display:inline-flex;gap:6px;flex-wrap:wrap"></span>
   </div>
@@ -426,6 +425,10 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
 
     <!-- Folha de redação central -->
     <div class="ed-main">
+      <?php $workflow_steps = ['rascunho'=>'Rascunho','revisao'=>'Revisão do orientador','ajustes'=>'Ajustes solicitados','aprovado'=>'Aprovado','publicado'=>'Publicado']; $workflow_current = $status_atual_bd === 'arquivado' ? 'rascunho' : ($status_atual_bd === 'agendado' ? 'aprovado' : $status_atual_bd); $workflow_index = array_search($workflow_current, array_keys($workflow_steps), true); if ($workflow_index === false) $workflow_index = 0; ?>
+      <ol class="ed-workflow" aria-label="Etapa editorial atual">
+        <?php $i=0; foreach ($workflow_steps as $key=>$label): ?><li class="<?= $i < $workflow_index ? 'is-done' : ($i === $workflow_index ? 'is-current' : '') ?>"><span><?= $i+1 ?></span><small><?= e($label) ?></small></li><?php $i++; endforeach; ?>
+      </ol>
       <div class="paper">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px">
           <div class="paper__eyebrow" id="eyebrow-categoria" style="margin-bottom:0"><?= e(mb_strtoupper((string)$noticia['categoria_nome'])) ?></div>
@@ -530,7 +533,6 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
         <button type="button" class="ed-tab" role="tab" id="ed-tab-publicar" aria-selected="true" aria-controls="ed-panel-publicar">Publicar</button>
         <button type="button" class="ed-tab" role="tab" id="ed-tab-conteudo" aria-selected="false" aria-controls="ed-panel-conteudo" tabindex="-1">Conteúdo</button>
         <button type="button" class="ed-tab" role="tab" id="ed-tab-midia" aria-selected="false" aria-controls="ed-panel-midia" tabindex="-1">Mídia</button>
-        <button type="button" class="ed-tab" role="tab" id="ed-tab-seo" aria-selected="false" aria-controls="ed-panel-seo" tabindex="-1">SEO</button>
         <button type="button" class="ed-tab" role="tab" id="ed-tab-qualidade" aria-selected="false" aria-controls="ed-panel-qualidade" tabindex="-1">Qualidade</button>
         <button type="button" class="ed-tab" role="tab" id="ed-tab-notas" aria-selected="false" aria-controls="ed-panel-notas" tabindex="-1">Notas e histórico</button>
       </div>
@@ -617,30 +619,6 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
           <div class="field">
             <label class="label" for="campo-orientador">Professor Orientador</label>
             <input type="text" name="professor_orientador" id="campo-orientador" value="<?= e((string)$noticia['professor_orientador']) ?>" placeholder="Ex: Prof. Hamilton Queiroz" class="input">
-          </div>
-
-          <div class="field">
-            <div class="row row--between">
-              <label class="label">Fontes consultadas</label>
-              <span class="badge" id="fontes-contador">0</span>
-            </div>
-            <input type="hidden" name="fontes_form" value="1">
-            <?php if (empty($fontes_lista)): ?>
-              <span class="hint">Nenhuma fonte cadastrada. <a href="<?= BASE_URL ?>/admin/fontes.php" target="_blank" rel="noopener" class="link">Abrir Banco de fontes</a></span>
-            <?php else: ?>
-              <input type="search" id="fontes-busca" class="input input--sm" placeholder="Buscar fonte…" aria-label="Buscar fonte" style="margin-bottom:6px">
-              <div class="authors-multiselect-list" id="fontes-lista" style="max-height:150px">
-                <?php foreach ($fontes_lista as $f):
-                  $marcada = in_array((int)$f['id'], (array)$noticia['fontes_ids'], true);
-                  $desc_f = trim((string)$f['funcao'] . (!empty($f['funcao']) && !empty($f['instituicao']) ? ' · ' : '') . (string)$f['instituicao']);
-                ?>
-                  <label class="author-checkbox-label fonte-item" data-busca="<?= e(mb_strtolower($f['nome'] . ' ' . $desc_f, 'UTF-8')) ?>">
-                    <input type="checkbox" name="fontes_ids[]" value="<?= (int)$f['id'] ?>" <?= $marcada ? 'checked' : '' ?>>
-                    <span><strong><?= e($f['nome']) ?></strong><?= $desc_f !== '' ? ' <small class="muted">(' . e($desc_f) . ')</small>' : '' ?></span>
-                  </label>
-                <?php endforeach; ?>
-              </div>
-            <?php endif; ?>
           </div>
 
           <div class="field">
@@ -743,6 +721,14 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
             <button type="button" class="btn btn--sm" id="btn-rev-ia">Revisar com IA</button>
             <button type="button" class="btn btn--sm" id="btn-originalidade">Originalidade</button>
           </div>
+          <fieldset class="ed-fact-check">
+            <legend>Checagem de fatos</legend>
+            <label><input type="checkbox" data-fact-check="fontes"> Fontes entrevistadas confirmadas</label>
+            <label><input type="checkbox" data-fact-check="citacoes"> Declarações e citações revisadas</label>
+            <label><input type="checkbox" data-fact-check="ortografia"> Ortografia e gramática conferidas</label>
+            <label><input type="checkbox" data-fact-check="direitos"> Imagens possuem autorização de uso</label>
+            <label><input type="checkbox" data-fact-check="creditos"> Legenda e crédito completos</label>
+          </fieldset>
           <div id="qual-resultado" aria-live="polite" style="font-size:12.5px;display:grid;gap:8px"></div>
           <div style="border-top:1px solid var(--line);padding-top:12px">
             <div class="strong text-sm" style="margin-bottom:6px">Acessibilidade do texto</div>
@@ -755,7 +741,7 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
           <?php if ($id > 0): ?>
             <div>
               <div class="row row--between" style="margin-bottom:8px">
-                <span class="strong text-sm">Notas do orientador</span>
+                <span class="strong text-sm">Comentários Pedagógicos do Orientador</span>
                 <span id="notas-count-badge" class="badge badge--brand" style="display:none">0</span>
               </div>
               <div id="lista-notas-editoriais" style="max-height:200px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:10px">
@@ -815,6 +801,7 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
   <button type="button" data-fcmd="link" title="Link">🔗</button>
   <button type="button" data-fcmd="h2" title="Intertítulo H2">H2</button>
   <button type="button" data-fcmd="quote" title="Citação">“”</button>
+  <button type="button" data-fcmd="mentor" title="Mentor jornalístico">✨</button>
 </div>
 
 <!-- Menu "/" para blocos -->
@@ -1170,6 +1157,12 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
 
   /* ---- 4. Barra flutuante de seleção & menu "/" ---- */
   var floatBar = document.getElementById('ed-float-bar');
+  if (floatBar) floatBar.addEventListener('click', function (event) {
+    var mentor = event.target.closest('[data-fcmd="mentor"]');
+    if (!mentor) return;
+    event.preventDefault();
+    if (typeof window.abrirModalGerarReportagem === 'function') window.abrirModalGerarReportagem();
+  });
   var slashMenu = document.getElementById('ed-slash-menu');
 
   function positionFloatBar() {
@@ -1500,13 +1493,29 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
     if (box && pend) {
       if (checklistBloqueios.length) {
         box.style.display = 'flex';
-        pend.innerHTML = checklistBloqueios.map(function (w) { return '<span class="warning-badge-pill">' + escQ(w) + '</span>'; }).join('');
+        pend.innerHTML = checklistBloqueios.map(function (w) { return '<button type="button" class="warning-badge-pill" data-pendencia="' + escQ(w) + '">' + escQ(w) + '</button>'; }).join('');
       } else {
         box.style.display = 'none';
         pend.innerHTML = '';
       }
     }
   }
+
+  document.getElementById('pendencias-lista').addEventListener('click', function (e) {
+    var button = e.target.closest('[data-pendencia]'); if (!button) return;
+    var text = button.getAttribute('data-pendencia');
+    if (text.indexOf('Título') === 0) { form.querySelector('[name="titulo"]').focus(); return; }
+    if (text.indexOf('Texto') === 0) { wysiwyg.focus(); return; }
+    if (text.indexOf('autor discente') !== -1) { openDrawerTab('ed-tab-conteudo'); return; }
+    if (text.indexOf('Professor orientador') === 0) { openDrawerTab('ed-tab-conteudo'); setTimeout(function () { document.getElementById('campo-orientador').focus(); }, 80); }
+  });
+
+  var factChecks = document.querySelectorAll('[data-fact-check]');
+  factChecks.forEach(function (input) {
+    var key = 'farol_fact_' + (<?= (int)$id ?> || 'novo') + '_' + input.dataset.factCheck;
+    try { input.checked = localStorage.getItem(key) === '1'; } catch (ignore) {}
+    input.addEventListener('change', function () { try { localStorage.setItem(key, input.checked ? '1' : '0'); } catch (ignore) {} });
+  });
 
   /* ---- 8. Qualidade no texto (sublinhado inline + 1-clique) ---- */
   var CSRF_Q = <?= json_encode(csrf_token()) ?>;
