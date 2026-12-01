@@ -37,5 +37,5 @@ try {
         echo json_encode(['ocupada' => false]);
     }
 } catch (Exception $e) {
-    echo json_encode(['ocupada' => false, 'erro' => $e->getMessage()]);
+    echo json_encode(['ocupada' => false, 'erro' => farol_erro_seguro($e, 'Falha interna. Tente novamente.')]);
 }

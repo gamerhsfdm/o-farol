@@ -7,6 +7,7 @@ declare(strict_types=1);
 $admin_title = "Página inicial";
 $admin_breadcrumb = "Página inicial";
 require_once __DIR__ . '/header.php';
+require_once __DIR__ . '/../includes/home-data.php';
 
 $pdo = getDBConnection();
 $mensagem = '';
@@ -36,9 +37,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_homepage'])) {
                 $valor = isset($_POST[$chave]) ? '1' : '0';
                 $stmt->execute([$chave, $valor]);
             }
+            // Ordem dos blocos (valida contra a lista oficial)
+            $ordem_nova = implode(',', home_ordem_blocos((string)($_POST['home_ordem'] ?? '')));
+            $stmt->execute(['home_ordem', $ordem_nova]);
+            log_audit('home_ordem', 'configuracoes', null, 'Página inicial atualizada. Ordem: ' . $ordem_nova);
             $mensagem = "Estrutura da página inicial atualizada e publicada com sucesso!";
         } catch (Exception $e) {
-            $erro = "Erro ao salvar configurações: " . $e->getMessage();
+            $erro = farol_erro_seguro($e, "Erro ao salvar configurações.");
         }
     } else {
         $mensagem = "Alterações registradas com sucesso no modo demonstração!";
@@ -48,6 +53,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_homepage'])) {
 // Recarrega configurações atualizadas
 $settings = get_site_settings();
 $icones_mod = [
+    'modulo_jogos' => 'trophy', 
     'modulo_manchete' => 'newspaper', 'modulo_destaques' => 'news', 'modulo_clube_livro' => 'news',
     'modulo_processos' => 'calendar', 'modulo_enquete' => 'chart', 'modulo_banner_pauta' => 'inbox', 'modulo_opiniao' => 'message'
 ];
@@ -65,6 +71,33 @@ foreach (array_keys($modulos_definicao) as $kk) {
       . '<button type="submit" name="salvar_homepage" value="1" class="btn btn--primary">' . ui_icon('save') . ' Publicar alterações</button>') ?>
 
   <?= ui_alerts($mensagem, $erro) ?>
+
+  <?php $ordem_atual = home_ordem_blocos((string)($settings['home_ordem'] ?? '')); $blocos_def = home_blocos_disponiveis(); ?>
+  <div class="card card--flush" style="margin-bottom:20px">
+    <div class="card__head">
+      <div>
+        <div class="card__title">Ordem dos blocos da capa</div>
+        <div class="card__sub">Arraste pelo ícone <strong>⋮⋮</strong> (ou use as setas) para decidir o que aparece primeiro. Blocos sem conteúdo ou desativados somem sozinhos.</div>
+      </div>
+    </div>
+    <input type="hidden" name="home_ordem" id="home-ordem" value="<?= e(implode(',', $ordem_atual)) ?>">
+    <ol id="lista-blocos" style="list-style:none;margin:0;padding:0">
+      <?php foreach ($ordem_atual as $i => $chave_bloco): [$rot_b, $desc_b] = $blocos_def[$chave_bloco]; ?>
+        <li class="module-row" draggable="true" data-bloco="<?= e($chave_bloco) ?>" style="cursor:grab;background:var(--surface)">
+          <div class="module-row__icon" aria-hidden="true"><?= ui_icon('grip') ?></div>
+          <div class="grow">
+            <div class="strong"><span class="js-pos"><?= $i + 1 ?></span>. <?= e($rot_b) ?></div>
+            <div class="cell__meta truncate-1"><?= e($desc_b) ?></div>
+          </div>
+          <span class="row" style="gap:4px">
+            <button type="button" class="icon-btn icon-btn--sm" data-mover="-1" aria-label="Mover <?= e($rot_b) ?> para cima">↑</button>
+            <button type="button" class="icon-btn icon-btn--sm" data-mover="1" aria-label="Mover <?= e($rot_b) ?> para baixo">↓</button>
+          </span>
+        </li>
+      <?php endforeach; ?>
+    </ol>
+    <div class="card__foot"><span>A nova ordem só vale depois de clicar em “Publicar alterações”.</span></div>
+  </div>
 
   <div class="split" style="grid-template-columns: minmax(0, 5fr) minmax(0, 7fr)">
     <div class="card card--flush">
@@ -109,5 +142,45 @@ foreach (array_keys($modulos_definicao) as $kk) {
     </div>
   </div>
 </form>
+
+<script>
+(function () {
+  var lista = document.getElementById('lista-blocos');
+  var campo = document.getElementById('home-ordem');
+  if (!lista) { return; }
+  var arrastado = null;
+  function atualizar() {
+    var itens = lista.querySelectorAll('[data-bloco]');
+    var ordem = [];
+    Array.prototype.forEach.call(itens, function (li, i) {
+      ordem.push(li.getAttribute('data-bloco'));
+      li.querySelector('.js-pos').textContent = i + 1;
+    });
+    campo.value = ordem.join(',');
+  }
+  lista.addEventListener('dragstart', function (e) {
+    arrastado = e.target.closest('[data-bloco]');
+    if (arrastado) { arrastado.style.opacity = '.5'; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', arrastado.getAttribute('data-bloco')); } catch (x) {} }
+  });
+  lista.addEventListener('dragend', function () { if (arrastado) { arrastado.style.opacity = ''; } arrastado = null; atualizar(); });
+  lista.addEventListener('dragover', function (e) {
+    e.preventDefault();
+    var alvo = e.target.closest('[data-bloco]');
+    if (!alvo || !arrastado || alvo === arrastado) { return; }
+    var r = alvo.getBoundingClientRect();
+    lista.insertBefore(arrastado, (e.clientY - r.top) > r.height / 2 ? alvo.nextSibling : alvo);
+  });
+  lista.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-mover]');
+    if (!b) { return; }
+    var li = b.closest('[data-bloco]');
+    var dir = parseInt(b.getAttribute('data-mover'), 10);
+    if (dir < 0 && li.previousElementSibling) { lista.insertBefore(li, li.previousElementSibling); }
+    if (dir > 0 && li.nextElementSibling) { lista.insertBefore(li.nextElementSibling, li); }
+    atualizar();
+    b.focus();
+  });
+})();
+</script>
 
 <?php require_once __DIR__ . '/footer.php'; ?>

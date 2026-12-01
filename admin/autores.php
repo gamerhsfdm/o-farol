@@ -1,7 +1,7 @@
 <?php
 /**
  * O FAROL - Autores e Equipe Editorial
- * Grade de cards com foto, função, turma, quantidade de reportagens e acesso às matérias do autor.
+ * Diretório tipográfico (sem exigência de foto) com função, turma, biografia, status e reportagens.
  */
 declare(strict_types=1);
 $admin_title = "Autores e equipe";
@@ -23,24 +23,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['cadastrar_autor'])) {
         $cargo = trim($_POST['cargo'] ?? 'Repórter');
         $turma = trim($_POST['turma'] ?? '');
         $bio = trim($_POST['bio'] ?? '');
-        $foto = trim($_POST['foto'] ?? '');
+        $foto = '';
 
         if (empty($nome)) {
             $erro = "O nome do autor é obrigatório.";
-        } else {
-            if ($pdo) {
-                try {
-                    $stmt = $pdo->prepare("INSERT INTO autores (nome, email, cargo, turma, biografia, foto, ativo, criado_em) VALUES (?, ?, ?, ?, ?, ?, 1, NOW())");
-                    $stmt->execute([$nome, $email, $cargo, $turma, $bio, $foto]);
-                    $novoId = (int)$pdo->lastInsertId();
-                    log_audit('criar_autor', 'autores', $novoId, "Autor '{$nome}' cadastrado");
-                    $mensagem = "Autor '{$nome}' cadastrado com sucesso!";
-                } catch (Exception $e) {
-                    $erro = "Erro ao cadastrar autor: " . $e->getMessage();
-                }
-            } else {
-                $erro = "Banco de dados temporariamente inacessível.";
+        } elseif ($pdo) {
+            try {
+                $stmt = $pdo->prepare("INSERT INTO autores (nome, email, cargo, turma, biografia, foto, ativo, criado_em) VALUES (?, ?, ?, ?, ?, ?, 1, NOW())");
+                $stmt->execute([$nome, $email, $cargo, $turma, $bio, $foto]);
+                $novoId = (int)$pdo->lastInsertId();
+                log_audit('criar_autor', 'autores', $novoId, "Autor '{$nome}' cadastrado");
+                $mensagem = "Autor '{$nome}' cadastrado com sucesso!";
+            } catch (Exception $e) {
+                $erro = farol_erro_seguro($e, "Erro ao cadastrar autor.");
             }
+        } else {
+            $erro = "Banco de dados temporariamente inacessível.";
+        }
+    }
+}
+
+// Alternar status ativo/inativo
+if (isset($_GET['toggle_id']) && $pdo) {
+    if (!verify_csrf($_GET['csrf_token'] ?? '')) {
+        $erro = "Sessão inválida ou expirada. Tente novamente.";
+    } else {
+        try {
+            $idToggle = (int)$_GET['toggle_id'];
+            $stmt = $pdo->prepare("UPDATE autores SET ativo = NOT ativo WHERE id = ?");
+            $stmt->execute([$idToggle]);
+            log_audit('toggle_autor', 'autores', $idToggle, "Status do autor #{$idToggle} alternado");
+            $mensagem = "Status do membro atualizado com sucesso!";
+        } catch (Exception $e) {
+            $erro = "Não foi possível atualizar o status do autor.";
         }
     }
 }
@@ -52,11 +67,14 @@ $busca = trim($_GET['q'] ?? '');
 
 // Consulta autores do banco
 $autores_cards = [];
+$total_ativos = 0;
+$total_reportagens_assinadas = 0;
+
 if ($pdo) {
     try {
-        $sql = "SELECT a.*, COUNT(na.noticia_id) as qtd_noticias 
-                FROM autores a 
-                LEFT JOIN noticia_autores na ON a.id = na.autor_id 
+        $sql = "SELECT a.*, COUNT(na.noticia_id) as qtd_noticias
+                FROM autores a
+                LEFT JOIN noticia_autores na ON a.id = na.autor_id
                 WHERE 1=1";
         $params = [];
         if (!empty($busca)) {
@@ -74,7 +92,7 @@ if ($pdo) {
         } elseif ($status_filtro === 'inativos') {
             $sql .= " AND a.ativo = 0";
         }
-        $sql .= " GROUP BY a.id ORDER BY a.id ASC";
+        $sql .= " GROUP BY a.id ORDER BY a.ativo DESC, qtd_noticias DESC, a.nome ASC";
 
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
@@ -83,30 +101,55 @@ if ($pdo) {
         foreach ($bdAutores as $aut) {
             $cargo_formatado = (string)($aut['cargo'] ?? '');
             if (!empty($aut['turma'])) {
-                $cargo_formatado .= ($cargo_formatado !== '' ? ' • ' : '') . $aut['turma'];
+                $cargo_formatado .= ($cargo_formatado !== '' ? ' · ' : '') . $aut['turma'];
             }
             $qtdN = (int)($aut['qtd_noticias'] ?? 0);
+            $isAtivo = !empty($aut['ativo']);
+            if ($isAtivo) $total_ativos++;
+            $total_reportagens_assinadas += $qtdN;
+
             $autores_cards[] = [
-                'id' => $aut['id'],
+                'id' => (int)$aut['id'],
                 'nome' => $aut['nome'],
-                'cargo' => $cargo_formatado,
+                'cargo' => $cargo_formatado !== '' ? $cargo_formatado : 'Colaborador',
+                'bio' => trim((string)($aut['biografia'] ?? '')),
+                'qtd_num' => $qtdN,
                 'qtd' => $qtdN . ($qtdN === 1 ? ' reportagem' : ' reportagens'),
-                'foto' => $aut['foto'] ?? '',
-                'ativo' => !empty($aut['ativo'])
+                'ativo' => $isAtivo
             ];
         }
     } catch (Exception $e) {
-        $erro_carga = $e->getMessage();
+        $erro_carga = farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');
     }
 }
 ?>
 
-<?= ui_page_header('Autores e equipe editorial', 'Gerencie estudantes, orientadores e colaboradores.',
+<?= ui_page_header('Autores e equipe editorial', 'Gerencie estudantes, orientadores e colaboradores que assinam as reportagens.',
     '<button type="button" class="btn btn--primary" data-modal-open="modal-novo-autor">' . ui_icon('user-plus') . ' Cadastrar autor</button>') ?>
 
 <?= ui_alerts($mensagem, $erro) ?>
 <?php if ($erro_carga !== ''): ?><?= ui_load_error($erro_carga) ?><?php endif; ?>
 
+<!-- Resumo rápido -->
+<div class="kpi-strip kpi-strip--3">
+  <div class="kpi-cell">
+    <div class="kpi-cell__top"><span>Membros exibidos</span><?= ui_icon('users') ?></div>
+    <div class="kpi-cell__val"><?= count($autores_cards) ?></div>
+    <div class="kpi-cell__meta">Na equipe editorial</div>
+  </div>
+  <div class="kpi-cell">
+    <div class="kpi-cell__top"><span>Ativos</span><?= ui_icon('check-c') ?></div>
+    <div class="kpi-cell__val"><?= $total_ativos ?></div>
+    <div class="kpi-cell__meta">Disponíveis para assinatura</div>
+  </div>
+  <div class="kpi-cell">
+    <div class="kpi-cell__top"><span>Assinaturas em matérias</span><?= ui_icon('pen') ?></div>
+    <div class="kpi-cell__val"><?= $total_reportagens_assinadas ?></div>
+    <div class="kpi-cell__meta">Reportagens atribuídas</div>
+  </div>
+</div>
+
+<!-- Filtros -->
 <form method="GET" action="" class="card toolbar">
   <div class="input-icon">
     <?= ui_icon('search') ?>
@@ -140,22 +183,32 @@ if ($pdo) {
 <?php else: ?>
   <div class="cols cols--3">
     <?php foreach ($autores_cards as $membro): ?>
-      <div class="card card--hover card--flush">
-        <div class="person-card__photo">
-          <?php if (!empty($membro['foto'])): ?>
-            <img src="<?= BASE_URL ?>/<?= e((string)$membro['foto']) ?>" alt="<?= e($membro['nome']) ?>" loading="lazy">
-          <?php else: ?>
-            <div class="avatar avatar--soft" style="width:100%;height:100%;border-radius:0;font-size:40px"><?= e(ui_initials($membro['nome'])) ?></div>
-          <?php endif; ?>
-          <span class="person-card__badge"><?= $membro['ativo'] ? ui_badge('Ativo', 'ok') : ui_badge('Inativo') ?></span>
+      <div class="member-card">
+        <div class="member-card__head">
+          <div class="member-card__avatar" aria-hidden="true">
+            <?= e(ui_initials($membro['nome'])) ?>
+          </div>
+          <div class="grow" style="min-width:0">
+            <div class="member-card__name truncate-1"><?= e($membro['nome']) ?></div>
+            <div class="member-card__role truncate-1"><?= e($membro['cargo']) ?></div>
+          </div>
+          <?= $membro['ativo'] ? ui_badge('Ativo', 'ok') : ui_badge('Inativo') ?>
         </div>
-        <div class="person-card__body">
-          <h3 class="strong" style="font-size:15px"><?= e($membro['nome']) ?></h3>
-          <p class="muted text-sm" style="margin-top:2px"><?= e($membro['cargo']) ?></p>
-        </div>
-        <div class="person-card__foot">
-          <span><?= e($membro['qtd']) ?></span>
-          <a href="<?= BASE_URL ?>/admin/noticias.php?autor=<?= urlencode($membro['nome']) ?>" class="link">Ver reportagens</a>
+
+        <?php if ($membro['bio'] !== ''): ?>
+          <p class="member-card__bio clamp-2"><?= e($membro['bio']) ?></p>
+        <?php endif; ?>
+
+        <div class="member-card__foot">
+          <span class="strong" style="color:var(--ink-2)"><?= e($membro['qtd']) ?></span>
+          <span class="row" style="gap:6px">
+            <a href="?toggle_id=<?= (int)$membro['id'] ?>&csrf_token=<?= csrf_token() ?>" class="btn btn--sm btn--ghost">
+              <?= $membro['ativo'] ? 'Desativar' : 'Ativar' ?>
+            </a>
+            <a href="<?= BASE_URL ?>/admin/noticias.php?autor=<?= urlencode($membro['nome']) ?>" class="btn btn--sm">
+              Reportagens &rarr;
+            </a>
+          </span>
         </div>
       </div>
     <?php endforeach; ?>
@@ -165,7 +218,6 @@ if ($pdo) {
 <!-- Modal: novo autor -->
 <div id="modal-novo-autor" class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo-novo-autor">
   <form method="POST" action="" class="modal__panel">
-    <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>">
     <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>">
     <div class="modal__head">
       <h3 class="modal__title" id="titulo-novo-autor">Novo autor / repórter</h3>
@@ -193,12 +245,8 @@ if ($pdo) {
         </div>
       </div>
       <div class="field">
-        <label class="label" for="aut-foto">Foto do autor <small>(caminho ou URL, opcional)</small></label>
-        <input type="text" id="aut-foto" name="foto" placeholder="uploads/media/arquivo.jpg" class="input">
-      </div>
-      <div class="field">
         <label class="label" for="aut-bio">Biografia curta</label>
-        <textarea id="aut-bio" name="bio" rows="2" placeholder="Breve apresentação para a página editorial..." class="textarea"></textarea>
+        <textarea id="aut-bio" name="bio" rows="2" placeholder="Breve apresentação para a equipe editorial..." class="textarea"></textarea>
       </div>
     </div>
     <div class="modal__foot">

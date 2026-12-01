@@ -14,7 +14,7 @@ $pdo = getDBConnection();
 // Fallback leve para publicar notícias agendadas
 if ($pdo) {
     try {
-        $pdo->query("UPDATE noticias SET status = 'publicado', publicado_em = COALESCE(agendado_para, NOW()), atualizado_em = NOW() WHERE status = 'agendado' AND agendado_para <= NOW()");
+        farol_publicar_agendadas($pdo, false);
     } catch (Throwable $e) {}
 }
 

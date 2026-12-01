@@ -92,6 +92,20 @@ $data_formatada = format_date_ptbr($data_pub, 'j \d\e F \d\e Y \à\s H:i') ?? da
     </figure>
   <?php endif; ?>
 
+  <!-- Correções e atualizações públicas -->
+  <?php if (!empty($noticia['correcoes_publicas'])): ?>
+    <aside class="art-corrections" aria-label="Correções e atualizações desta matéria" style="margin:0 0 24px;display:grid;gap:10px">
+      <?php foreach ($noticia['correcoes_publicas'] as $corr):
+        $eh_correcao = ($corr['tipo'] ?? '') === 'correcao';
+      ?>
+        <div role="note" style="border-left:4px solid <?= $eh_correcao ? '#b91c1c' : '#0369a1' ?>;background:<?= $eh_correcao ? '#fef2f2' : '#f0f9ff' ?>;padding:12px 16px;border-radius:0 8px 8px 0;font-size:.95rem;line-height:1.5">
+          <strong style="text-transform:uppercase;letter-spacing:.05em;font-size:.75rem;color:<?= $eh_correcao ? '#991b1b' : '#075985' ?>"><?= $eh_correcao ? 'Correção' : 'Atualização' ?> · <?= e(date('d/m/Y \à\s H:i', strtotime((string)$corr['criado_em']))) ?></strong>
+          <div style="margin-top:4px;color:#1f2937"><?= e((string)$corr['texto']) ?></div>
+        </div>
+      <?php endforeach; ?>
+    </aside>
+  <?php endif; ?>
+
   <!-- Pull Quote Editorial em Destaque -->
   <?php if (!empty($noticia['citacao_destaque'])): ?>
     <div class="farol-quote-box">

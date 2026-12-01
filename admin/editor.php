@@ -22,7 +22,7 @@ if ($pdo) {
         $stmtCat = $pdo->query("SELECT id, nome, slug FROM categorias WHERE ativo = 1 ORDER BY nome ASC");
         $lista_categorias = $stmtCat->fetchAll();
     } catch (Exception $e) {
-        $erro_carga = $erro_carga ?: $e->getMessage();
+        $erro_carga = $erro_carga ?: farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');
     }
 }
 
@@ -33,7 +33,7 @@ if ($pdo) {
         $stmtAut = $pdo->query("SELECT id, nome, cargo, turma FROM autores WHERE ativo = 1 ORDER BY nome ASC");
         $lista_autores = $stmtAut->fetchAll();
     } catch (Exception $e) {
-        $erro_carga = $erro_carga ?: $e->getMessage();
+        $erro_carga = $erro_carga ?: farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');
     }
 }
 
@@ -92,6 +92,10 @@ if ($id > 0 && $pdo) {
         $stmtNot = $pdo->prepare("SELECT n.*, c.nome as categoria_nome FROM noticias n JOIN categorias c ON n.categoria_id = c.id WHERE n.id = ?");
         $stmtNot->execute([$id]);
         $bdNot = $stmtNot->fetch();
+        if ($bdNot && !can_edit_noticia($bdNot)) {
+            header('Location: ' . BASE_URL . '/admin/noticias.php?erro=' . urlencode('Você só pode editar as suas próprias matérias enquanto estiverem em rascunho ou revisão.'));
+            exit;
+        }
         if ($bdNot) {
             $noticia = array_merge($noticia, $bdNot);
             // Autores vinculados à reportagem (N:N)
@@ -108,7 +112,40 @@ if ($id > 0 && $pdo) {
             $id = 0;
         }
     } catch (Exception $e) {
-        $erro_carga = $erro_carga ?: $e->getMessage();
+        $erro_carga = $erro_carga ?: farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');
+    }
+}
+
+// Notas editoriais em aberto (entram no checklist de publicação)
+$notas_abertas = 0;
+if ($id > 0 && $pdo) {
+    try {
+        $stN = $pdo->prepare("SELECT COUNT(*) FROM noticia_notas WHERE noticia_id = ? AND status_resolvido = 0");
+        $stN->execute([$id]);
+        $notas_abertas = (int)$stN->fetchColumn();
+    } catch (Exception $e) {
+        $notas_abertas = 0;
+    }
+}
+$status_atual_bd = (string)($noticia['status'] ?? 'rascunho');
+
+// Banco de fontes (v3) e correções públicas
+$fontes_lista = [];
+$noticia['fontes_ids'] = [];
+$correcoes_lista = [];
+if ($pdo) {
+    try {
+        $fontes_lista = $pdo->query("SELECT id, nome, funcao, instituicao, menor_de_idade FROM fontes WHERE ativo = 1 ORDER BY nome ASC LIMIT 400")->fetchAll();
+        if ($id > 0) {
+            $stF = $pdo->prepare("SELECT fonte_id FROM noticia_fontes WHERE noticia_id = ?");
+            $stF->execute([$id]);
+            $noticia['fontes_ids'] = array_map('intval', $stF->fetchAll(PDO::FETCH_COLUMN));
+            $stC = $pdo->prepare("SELECT c.id, c.tipo, c.texto, c.criado_em, u.nome AS autor FROM noticia_correcoes c LEFT JOIN usuarios u ON u.id = c.criado_por WHERE c.noticia_id = ? ORDER BY c.criado_em DESC, c.id DESC");
+            $stC->execute([$id]);
+            $correcoes_lista = $stC->fetchAll();
+        }
+    } catch (Exception $e) {
+        // tabelas da v3 ainda não criadas
     }
 }
 
@@ -146,6 +183,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
     $meta_description = trim($_POST['meta_description'] ?? '');
 
     $autores_selecionados = array_map('intval', (array)($_POST['autores_ids'] ?? []));
+    $fontes_enviadas = isset($_POST['fontes_form']);
+    $fontes_selecionadas = array_map('intval', (array)($_POST['fontes_ids'] ?? []));
     if (empty($autores_selecionados) && !empty($_POST['autor_id'])) {
         $autores_selecionados[] = (int)$_POST['autor_id'];
     }
@@ -158,11 +197,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
     $imagem_capa = trim($_POST['imagem_capa'] ?? '');
     $tempo_leitura = (int)($_POST['tempo_leitura'] ?? 5);
 
+    $forcar_checklist = ($_POST['forcar_checklist'] ?? '') === '1';
+    $aviso_checklist = '';
+
     if (empty($titulo)) {
         $erro = "O título da reportagem não pode ficar em branco.";
+    } elseif (!can_set_status($status_novo)) {
+        $erro = "Seu papel não permite colocar a matéria no status \"" . farol_rotulo_status($status_novo) . "\".";
     } else {
         if ($pdo) {
             try {
+                // Checklist de publicação: se houver pendências obrigatórias, o texto é salvo mas o status não avança
+                $av = farol_avaliar_transicao([
+                    'titulo' => $titulo, 'subtitulo' => $subtitulo, 'conteudo' => $conteudo,
+                    'categoria_id' => $categoria_id, 'imagem_capa' => $imagem_capa, 'legenda_capa' => $legenda_capa,
+                    'credito_foto' => $credito_foto, 'meta_description' => $meta_description, 'meta_keywords' => $meta_keywords,
+                    'professor_orientador' => $orientador,
+                    'autores_qtd' => count(array_filter($autores_selecionados)), 'notas_abertas' => $notas_abertas,
+                    'fontes_qtd' => $fontes_enviadas ? count(array_filter($fontes_selecionadas)) : null,
+                ], $status_atual_bd, $status_novo, $forcar_checklist);
+                if (!$av['permitido']) {
+                    $aviso_checklist = 'Conteúdo salvo, mas o status não foi alterado. Pendências obrigatórias: ' . implode('; ', $av['bloqueios']) . '.';
+                    $status_novo = ($id > 0) ? $status_atual_bd : 'rascunho';
+                } elseif ($av['ignorado']) {
+                    log_audit('checklist_ignorado', 'noticias', $id, 'Checklist ignorado ao ir para ' . $status_novo . ': ' . implode('; ', $av['bloqueios']));
+                }
+                if ($id > 0 && $status_novo === 'agendado' && $agendado_para === null) {
+                    $aviso_checklist = 'Informe a data e a hora para agendar a publicação.';
+                    $status_novo = $status_atual_bd;
+                }
+                $slug = farol_slug_unico($pdo, $slug, $id);
                 if ($id > 0) {
                     $stmtUp = $pdo->prepare("UPDATE noticias SET categoria_id = ?, edicao_id = ?, titulo = ?, subtitulo = ?, conteudo = ?, chapeu = ?, citacao_destaque = ?, citacao_autor = ?, imagem_capa = ?, legenda_capa = ?, credito_foto = ?, posicao_homepage = ?, ordem_home = ?, meta_keywords = ?, meta_description = ?, slug = ?, tempo_leitura = ?, professor_orientador = ?, status = ?, agendado_para = ?, publicado_em = CASE WHEN ? = 'publicado' AND publicado_em IS NULL THEN NOW() ELSE publicado_em END, atualizado_em = NOW() WHERE id = ?");
                     $stmtUp->execute([
@@ -183,6 +247,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
                         }
                     }
 
+                    if ($fontes_enviadas) { farol_sincronizar_fontes($pdo, $id, $fontes_selecionadas); }
+
                     // Registra versão no histórico
                     try {
                         $stmtVer = $pdo->prepare("SELECT COALESCE(MAX(versao), 0) + 1 FROM noticia_versoes WHERE noticia_id = ?");
@@ -196,13 +262,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
                     log_audit('editar_noticia', 'noticias', $id, "Reportagem '{$titulo}' atualizada");
                     $mensagem = "Reportagem atualizada com sucesso como " . strtoupper($status_novo) . "!";
                 } else {
-                    $stmtIn = $pdo->prepare("INSERT INTO noticias (categoria_id, edicao_id, titulo, subtitulo, conteudo, chapeu, citacao_destaque, citacao_autor, imagem_capa, legenda_capa, credito_foto, posicao_homepage, ordem_home, meta_keywords, meta_description, slug, tempo_leitura, professor_orientador, status, agendado_para, publicado_em, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 'publicado' THEN NOW() ELSE NULL END, NOW())");
+                    $stmtIn = $pdo->prepare("INSERT INTO noticias (categoria_id, edicao_id, titulo, subtitulo, conteudo, chapeu, citacao_destaque, citacao_autor, imagem_capa, legenda_capa, credito_foto, posicao_homepage, ordem_home, meta_keywords, meta_description, slug, tempo_leitura, professor_orientador, status, agendado_para, publicado_em, criado_em, criado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 'publicado' THEN NOW() ELSE NULL END, NOW(), ?)");
                     $stmtIn->execute([
                         $categoria_id, $edicao_id, $titulo, $subtitulo, $conteudo,
                         $chapeu, $citacao_destaque, $citacao_autor, $imagem_capa,
                         $legenda_capa, $credito_foto, $posicao_homepage, $ordem_home,
                         $meta_keywords, $meta_description, $slug, $tempo_leitura,
-                        $orientador, $status_novo, $agendado_para, $status_novo
+                        $orientador, $status_novo, $agendado_para, $status_novo, user_id() ?: null
                     ]);
                     $id = (int)$pdo->lastInsertId();
                     
@@ -213,6 +279,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
                             if ($aId > 0) $stmtInNa->execute([$id, $aId]);
                         }
                     }
+
+                    if ($fontes_enviadas) { farol_sincronizar_fontes($pdo, $id, $fontes_selecionadas); }
 
                     // Versão inicial #1
                     try {
@@ -232,8 +300,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
                 $noticia['imagem_capa'] = $imagem_capa;
                 $noticia['slug'] = $slug;
                 $noticia['status'] = $status_novo;
+                $status_atual_bd = $status_novo;
+                $noticia['autores_ids'] = $autores_selecionados;
+                if ($fontes_enviadas) { $noticia['fontes_ids'] = $fontes_selecionadas; }
+                if ($aviso_checklist !== '') {
+                    $mensagem = '';
+                }
             } catch (Exception $e) {
-                $erro = "Erro ao salvar no banco: " . $e->getMessage();
+                $erro = farol_erro_seguro($e, "Não foi possível salvar a reportagem. Tente novamente.");
             }
         } else {
             $mensagem = "Reportagem salva com sucesso (modo visual/demonstração)!";
@@ -243,50 +317,83 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
 }
 ?>
 
+<link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/editor.css?v=<?= @filemtime(__DIR__ . '/../assets/css/editor.css') ?: 1 ?>">
+
+<?php
+// Ação principal contextual conforme papel e status atual
+$acao_principal_val = 'revisao';
+$acao_principal_lbl = 'Enviar para revisão';
+if (can('noticias.publicar') && can_set_status('publicado')) {
+    $acao_principal_val = 'publicar';
+    $acao_principal_lbl = ($status_atual_bd === 'publicado') ? 'Atualizar publicação' : 'Publicar';
+} elseif (can('noticias.aprovar') && can_set_status('aprovado')) {
+    $acao_principal_val = 'aprovado';
+    $acao_principal_lbl = 'Aprovar';
+}
+?>
+
 <form method="POST" action="" id="form-editor" data-dirty-guard>
   <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>">
   <input type="hidden" name="id" value="<?= $id ?>">
+  <input type="hidden" name="forcar_checklist" id="forcar-checklist" value="0">
 
-  <!-- Barra de ações do editor -->
-  <div class="editor-bar">
-    <div class="row row--wrap">
+  <!-- Barra superior enxuta -->
+  <div class="ed-topbar">
+    <div class="ed-topbar__left">
       <a href="<?= BASE_URL ?>/admin/noticias.php" class="btn btn--ghost btn--sm"><?= ui_icon('arrow-l', 'ic--sm') ?> Notícias</a>
       <?= str_replace('<span ', '<span data-dirty-flag ', $id > 0 ? ui_news_status((string)($noticia['status'] ?? 'rascunho')) : ui_badge('Nova reportagem', 'brand')) ?>
 
-      <!-- Seletor de Modo de Exibição -->
       <div class="preview-view-tabs" role="group" aria-label="Modo de Exibição">
         <button type="button" class="preview-tab-btn is-active" id="btn-mode-edit" onclick="setEditorMode('edit')">Editar</button>
         <button type="button" class="preview-tab-btn" id="btn-mode-split" onclick="setEditorMode('split')">Dividido</button>
-        <button type="button" class="preview-tab-btn" id="btn-mode-preview" onclick="setEditorMode('preview')">Só Preview</button>
+        <button type="button" class="preview-tab-btn" id="btn-mode-preview" onclick="setEditorMode('preview')">Preview</button>
       </div>
     </div>
-    <div class="editor-bar__actions">
-      <!-- Indicador de Autosave -->
-      <span id="autosave-status" style="font-size:12px;color:var(--text-muted);display:inline-flex;align-items:center;gap:4px">
-        <span class="autosave-dot" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#10b981"></span>
+
+    <div class="ed-topbar__right">
+      <span id="autosave-status" class="ed-autosave" aria-live="polite">
+        <span class="ed-autosave__dot"></span>
         <span id="autosave-label">Pronto</span>
       </span>
 
-      <?php if ($id > 0): ?>
-        <a href="<?= BASE_URL ?>/admin/preview.php?id=<?= $id ?>" target="_blank" rel="noopener" class="btn btn--sm"><?= ui_icon('external', 'ic--sm') ?> Preview em nova aba</a>
-      <?php endif; ?>
-      <?php if ($id > 0 && !empty($noticia['slug']) && $noticia['status'] === 'publicado'): ?>
-        <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode((string)$noticia['slug']) ?>" target="_blank" rel="noopener" class="btn btn--sm"><?= ui_icon('eye', 'ic--sm') ?> Ver no site</a>
-      <?php endif; ?>
-      <?php if ($id > 0): ?>
-        <a href="<?= BASE_URL ?>/admin/history.php?id=<?= $id ?>" class="btn btn--sm"><?= ui_icon('history', 'ic--sm') ?> Histórico</a>
-      <?php endif; ?>
-      <button type="submit" name="acao_salvar" value="rascunho" class="btn btn--sm"><?= ui_icon('save', 'ic--sm') ?> Salvar rascunho</button>
-      <button type="submit" name="acao_salvar" value="revisao" class="btn btn--sm"><?= ui_icon('send', 'ic--sm') ?> Enviar p/ revisão</button>
-      <?php if (in_array($_SESSION['usuario_papel'] ?? 'editor', ['admin', 'editor_chefe'], true)): ?>
-        <button type="submit" name="acao_salvar" value="aprovado" class="btn btn--sm" style="background:#0284c7;color:#fff"><?= ui_icon('check', 'ic--sm') ?> Aprovar</button>
-      <?php endif; ?>
-      <button type="submit" name="acao_salvar" value="publicar" class="btn btn--primary btn--sm">Publicar</button>
-      <button type="submit" name="acao_salvar" value="arquivar" class="btn btn--ghost btn--sm" onclick="return confirm('Deseja arquivar esta notícia? Ela sairá do ar.');">Arquivar</button>
+      <button type="button" class="btn btn--sm" id="btn-toggle-drawer" aria-expanded="false" aria-controls="painel-lateral-editor" title="Configurações (Ctrl+.)">
+        <?= ui_icon('sliders', 'ic--sm') ?> Painel
+      </button>
+
+      <!-- Menu secundário "..." -->
+      <div class="dropdown" data-dropdown>
+        <button type="button" class="icon-btn icon-btn--sm icon-btn--line" data-dropdown-toggle aria-label="Mais ações" aria-haspopup="true" aria-expanded="false">
+          <?= ui_icon('more', 'ic--sm') ?>
+        </button>
+        <div class="dropdown__panel" style="min-width:210px">
+          <button type="submit" name="acao_salvar" value="rascunho" class="dropdown__item" style="width:100%;border:0;background:transparent;text-align:left">
+            <?= ui_icon('save', 'ic--sm') ?> Salvar rascunho
+          </button>
+          <?php if ($id > 0): ?>
+            <a href="<?= BASE_URL ?>/admin/preview.php?id=<?= $id ?>" target="_blank" rel="noopener" class="dropdown__item"><?= ui_icon('external', 'ic--sm') ?> Preview em nova aba</a>
+            <?php if (!empty($noticia['slug']) && $noticia['status'] === 'publicado'): ?>
+              <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode((string)$noticia['slug']) ?>" target="_blank" rel="noopener" class="dropdown__item"><?= ui_icon('eye', 'ic--sm') ?> Ver no portal</a>
+            <?php endif; ?>
+            <a href="<?= BASE_URL ?>/admin/noticia-duplicar.php?id=<?= $id ?>&csrf_token=<?= csrf_token() ?>" class="dropdown__item"><?= ui_icon('copy', 'ic--sm') ?> Duplicar matéria</a>
+            <a href="<?= BASE_URL ?>/admin/history.php?id=<?= $id ?>" class="dropdown__item"><?= ui_icon('history', 'ic--sm') ?> Histórico de versões</a>
+          <?php endif; ?>
+          <?php if (can('noticias.arquivar')): ?>
+            <div class="dropdown__sep"></div>
+            <button type="submit" name="acao_salvar" value="arquivar" class="dropdown__item dropdown__item--danger" style="width:100%;border:0;background:transparent;text-align:left" onclick="return confirm('Deseja arquivar esta notícia? Ela sairá do ar.');">
+              <?= ui_icon('trash', 'ic--sm') ?> Arquivar matéria
+            </button>
+          <?php endif; ?>
+        </div>
+      </div>
+
+      <!-- Ação principal contextual -->
+      <button type="submit" name="acao_salvar" value="<?= e($acao_principal_val) ?>" class="btn btn--primary btn--sm">
+        <?= e($acao_principal_lbl) ?>
+      </button>
     </div>
   </div>
 
-  <?= ui_alerts($mensagem, $erro) ?>
+  <?= ui_alerts($mensagem, $erro, $aviso_checklist ?? '') ?>
   <?php if ($erro_carga !== ''): ?><?= ui_load_error($erro_carga) ?><?php endif; ?>
   <?php if ($pdo && empty($lista_categorias) && $erro_carga === ''): ?>
     <?= ui_alerts('', '', 'Nenhuma categoria ativa encontrada. Cadastre uma categoria antes de salvar a reportagem.') ?>
@@ -294,84 +401,81 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
 
   <!-- Avisos Visuais de Pendências Editoriais -->
   <div id="box-avisos-pendencias" class="editorial-warnings-bar" style="display:none">
-    <span style="font-weight:700">Avisos de publicação:</span>
+    <span style="font-weight:700">Pendências obrigatórias:</span>
     <span id="pendencias-lista" style="display:inline-flex;gap:6px;flex-wrap:wrap"></span>
   </div>
 
-  <div class="editor-layout" id="editor-main-layout">
+  <div class="ed-shell" id="editor-main-layout">
 
-    <!-- Folha de redação -->
-    <div class="paper">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px">
-        <div class="paper__eyebrow" id="eyebrow-categoria" style="margin-bottom:0"><?= e(mb_strtoupper((string)$noticia['categoria_nome'])) ?></div>
-        <button type="button" id="btn-gerar-reportagem-ia" class="ed-btn-primary" onclick="abrirModalGerarReportagem()" style="height:34px;padding:0 14px;font-size:12.5px">
-          <?= ui_icon('pen', 'ic--sm') ?>
-          <span>Gerar reportagem com IA</span>
-        </button>
-      </div>
+    <!-- Folha de redação central -->
+    <div class="ed-main">
+      <div class="paper">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px">
+          <div class="paper__eyebrow" id="eyebrow-categoria" style="margin-bottom:0"><?= e(mb_strtoupper((string)$noticia['categoria_nome'])) ?></div>
+          <button type="button" id="btn-gerar-reportagem-ia" class="btn btn--sm" onclick="abrirModalGerarReportagem()">
+            <?= ui_icon('pen', 'ic--sm') ?>
+            <span>Gerar reportagem com IA</span>
+          </button>
+        </div>
 
-      <!-- Título e sugestões inline -->
-      <textarea name="titulo" rows="1" placeholder="Título da reportagem" required data-autogrow class="paper__title" aria-label="Título"><?= e($noticia['titulo']) ?></textarea>
-      <div class="ai-inline-actions">
-        <button type="button" class="ai-chip-btn" onclick="sugerirInline('titulo', 'melhorar', this)">✨ Melhorar título</button>
-        <button type="button" class="ai-chip-btn" onclick="sugerirInline('titulo', 'alternativas', this)">💡 Sugerir títulos</button>
-      </div>
-      <div id="ai-inline-titulo" class="ai-inline-box" style="display:none"></div>
+        <!-- Título e sugestões inline -->
+        <textarea name="titulo" rows="1" placeholder="Título da reportagem" required data-autogrow class="paper__title" aria-label="Título"><?= e($noticia['titulo']) ?></textarea>
+        <div class="ai-inline-actions">
+          <button type="button" class="ai-chip-btn" onclick="sugerirInline('titulo', 'melhorar', this)">Melhorar título</button>
+          <button type="button" class="ai-chip-btn" onclick="sugerirInline('titulo', 'alternativas', this)">Sugerir títulos</button>
+        </div>
+        <div id="ai-inline-titulo" class="ai-inline-box" style="display:none"></div>
 
-      <!-- Subtítulo e sugestões inline -->
-      <textarea name="subtitulo" rows="1" placeholder="Subtítulo ou resumo da reportagem" data-autogrow class="paper__sub" aria-label="Subtítulo"><?= e($noticia['subtitulo']) ?></textarea>
-      <div class="ai-inline-actions">
-        <button type="button" class="ai-chip-btn" onclick="sugerirInline('subtitulo', 'melhorar', this)">✨ Ajustar subtítulo</button>
-        <button type="button" class="ai-chip-btn" onclick="sugerirInline('subtitulo', 'alternativas', this)">💡 Sugerir subtítulos</button>
-      </div>
-      <div id="ai-inline-subtitulo" class="ai-inline-box" style="display:none"></div>
+        <!-- Subtítulo e sugestões inline -->
+        <textarea name="subtitulo" rows="1" placeholder="Subtítulo ou resumo da reportagem" data-autogrow class="paper__sub" aria-label="Subtítulo"><?= e($noticia['subtitulo']) ?></textarea>
+        <div class="ai-inline-actions">
+          <button type="button" class="ai-chip-btn" onclick="sugerirInline('subtitulo', 'melhorar', this)">Ajustar subtítulo</button>
+          <button type="button" class="ai-chip-btn" onclick="sugerirInline('subtitulo', 'alternativas', this)">Sugerir subtítulos</button>
+        </div>
+        <div id="ai-inline-subtitulo" class="ai-inline-box" style="display:none"></div>
 
-      <div class="paper__byline">
-        <span class="avatar avatar--sm avatar--soft" id="byline-avatar"><?= e(ui_initials($noticia['autor_nome'] ?: '·')) ?></span>
-        <span>Por <strong id="byline-nome"><?= e($noticia['autor_nome'] ?: 'autor não definido') ?></strong></span>
-        <span aria-hidden="true">·</span>
-        <span><span id="byline-leitura"><?= e((string)$noticia['tempo_leitura']) ?></span> min de leitura</span>
-      </div>
+        <div class="paper__byline">
+          <span class="avatar avatar--sm avatar--soft" id="byline-avatar"><?= e(ui_initials($noticia['autor_nome'] ?: '·')) ?></span>
+          <span>Por <strong id="byline-nome"><?= e($noticia['autor_nome'] ?: 'autor não definido') ?></strong></span>
+          <span aria-hidden="true">·</span>
+          <span><span id="byline-leitura"><?= e((string)$noticia['tempo_leitura']) ?></span> min de leitura</span>
+        </div>
 
-      <div class="rte" role="toolbar" aria-label="Formatação do texto">
-        <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('formatBlock', '<p>')" title="Parágrafo" aria-label="Parágrafo"><?= ui_icon('pilcrow') ?></button>
-        <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('formatBlock', '<h2>')" title="Intertítulo H2" aria-label="Intertítulo H2"><?= ui_icon('heading') ?></button>
-        <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('formatBlock', '<h3>')" title="Subtítulo H3" aria-label="Subtítulo H3"><strong>H3</strong></button>
-        <span class="rte__sep"></span>
-        <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('bold')" title="Negrito (Ctrl+B)" aria-label="Negrito"><?= ui_icon('bold') ?></button>
-        <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('italic')" title="Itálico (Ctrl+I)" aria-label="Itálico"><?= ui_icon('italic') ?></button>
-        <button type="button" class="icon-btn icon-btn--sm" onclick="insertLinkPrompt()" title="Inserir Link (Ctrl+K)" aria-label="Inserir link"><?= ui_icon('link') ?></button>
-        <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('unlink')" title="Remover Link" aria-label="Remover link"><?= ui_icon('x', 'ic--sm') ?></button>
-        <span class="rte__sep"></span>
-        <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('insertUnorderedList')" title="Lista com Marcadores" aria-label="Lista"><?= ui_icon('list') ?></button>
-        <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('insertOrderedList')" title="Lista Numerada" aria-label="Lista numerada">1.</button>
-        <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('formatBlock', '<blockquote>')" title="Citação Editorial" aria-label="Citação"><?= ui_icon('quote') ?></button>
-        <span class="rte__sep"></span>
-        <button type="button" class="icon-btn icon-btn--sm" onclick="openMediaModalForBody()" title="Inserir Imagem da Biblioteca" aria-label="Imagem da biblioteca"><?= ui_icon('image') ?></button>
-        <span class="rte__sep"></span>
-        <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('undo')" title="Desfazer (Ctrl+Z)" aria-label="Desfazer"><?= ui_icon('arrow-l', 'ic--sm') ?></button>
-        <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('redo')" title="Refazer (Ctrl+Y / Ctrl+Shift+Z)" aria-label="Refazer"><?= ui_icon('arrow-r', 'ic--sm') ?></button>
-        <span class="rte__sep"></span>
-        <button type="button" class="ai-chip-btn" onclick="sugerirInline('corpo', 'gramatica', this)" title="Corrigir ortografia e gramática do texto">✨ Corrigir texto</button>
-        <button type="button" class="ai-chip-btn" onclick="sugerirInline('corpo', 'melhorar', this)" title="Aprimorar clareza e escrita do texto">✨ Aprimorar escrita</button>
-      </div>
-      <div id="ai-inline-corpo" class="ai-inline-box" style="display:none"></div>
+        <div class="rte" role="toolbar" aria-label="Formatação do texto">
+          <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('formatBlock', '<p>')" title="Parágrafo" aria-label="Parágrafo"><?= ui_icon('pilcrow') ?></button>
+          <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('formatBlock', '<h2>')" title="Intertítulo H2" aria-label="Intertítulo H2"><?= ui_icon('heading') ?></button>
+          <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('formatBlock', '<h3>')" title="Subtítulo H3" aria-label="Subtítulo H3"><strong>H3</strong></button>
+          <span class="rte__sep"></span>
+          <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('bold')" title="Negrito (Ctrl+B)" aria-label="Negrito"><?= ui_icon('bold') ?></button>
+          <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('italic')" title="Itálico (Ctrl+I)" aria-label="Itálico"><?= ui_icon('italic') ?></button>
+          <button type="button" class="icon-btn icon-btn--sm" onclick="insertLinkPrompt()" title="Inserir Link (Ctrl+L)" aria-label="Inserir link"><?= ui_icon('link') ?></button>
+          <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('unlink')" title="Remover Link" aria-label="Remover link"><?= ui_icon('x', 'ic--sm') ?></button>
+          <span class="rte__sep"></span>
+          <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('insertUnorderedList')" title="Lista com Marcadores" aria-label="Lista"><?= ui_icon('list') ?></button>
+          <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('insertOrderedList')" title="Lista Numerada" aria-label="Lista numerada">1.</button>
+          <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('formatBlock', '<blockquote>')" title="Citação Editorial" aria-label="Citação"><?= ui_icon('quote') ?></button>
+          <span class="rte__sep"></span>
+          <button type="button" class="icon-btn icon-btn--sm" onclick="openMediaModalForBody()" title="Inserir Imagem da Biblioteca" aria-label="Imagem da biblioteca"><?= ui_icon('image') ?></button>
+          <span class="rte__sep"></span>
+          <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('undo')" title="Desfazer (Ctrl+Z)" aria-label="Desfazer"><?= ui_icon('arrow-l', 'ic--sm') ?></button>
+          <span class="rte__sep"></span>
+          <button type="button" class="ai-chip-btn" onclick="sugerirInline('corpo', 'gramatica', this)" title="Corrigir ortografia e gramática">Corrigir texto</button>
+          <button type="button" class="ai-chip-btn" onclick="sugerirInline('corpo', 'melhorar', this)" title="Aprimorar clareza e escrita">Aprimorar escrita</button>
+        </div>
+        <div id="ai-inline-corpo" class="ai-inline-box" style="display:none"></div>
 
-      <!-- Área do Editor Visual (contenteditable) + Sincronização com o textarea oculto/HTML -->
-      <div class="wysiwyg-wrapper">
-        <div id="wysiwyg-editor" class="wysiwyg-content" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Corpo da matéria"><?= sanitize_html_content($noticia['conteudo']) ?></div>
-        <textarea name="conteudo" id="corpo-materia-html" style="display:none" class="textarea editor-body" aria-label="HTML da matéria"><?= e($noticia['conteudo']) ?></textarea>
+        <!-- Área do Editor Visual (contenteditable) -->
+        <div class="wysiwyg-wrapper">
+          <div id="wysiwyg-editor" class="wysiwyg-content" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Corpo da matéria"><?= sanitize_html_content($noticia['conteudo']) ?></div>
+          <textarea name="conteudo" id="corpo-materia-html" style="display:none" class="textarea editor-body" aria-label="HTML da matéria"><?= e($noticia['conteudo']) ?></textarea>
 
-        <div class="wysiwyg-footer">
-          <div class="wysiwyg-counters">
-            <span><strong id="contador-palavras">0</strong> palavras</span>
-            <span>•</span>
-            <span><strong id="contador-caracteres">0</strong> caracteres</span>
-            <span>•</span>
-            <span>Tempo sugerido: <strong id="sugestao-leitura">1</strong> min</span>
-          </div>
-          <div>
-            <button type="button" id="btn-toggle-html" class="wysiwyg-mode-btn" onclick="toggleHtmlMode()">Ver Código HTML</button>
+          <div class="wysiwyg-footer">
+            <div class="wysiwyg-counters">
+              <span>Digite <code>/</code> para inserir blocos</span>
+            </div>
+            <div>
+              <button type="button" id="btn-toggle-html" class="wysiwyg-mode-btn" onclick="toggleHtmlMode()">Ver Código HTML</button>
+            </div>
           </div>
         </div>
       </div>
@@ -380,21 +484,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
     <!-- Painel de Preview ao Vivo -->
     <div class="preview-pane" id="painel-preview" style="display:none">
       <div class="preview-pane__bar">
-        <!-- Abas de Visão (Matéria, Card Capa, Card Editoria) -->
         <div class="preview-view-tabs" role="tablist">
-          <button type="button" class="preview-tab-btn is-active" id="tab-view-materia" onclick="setPreviewView('materia')">Página da Matéria</button>
-          <button type="button" class="preview-tab-btn" id="tab-view-card-home" onclick="setPreviewView('card_home')">Card na Capa</button>
-          <button type="button" class="preview-tab-btn" id="tab-view-card-cat" onclick="setPreviewView('card_categoria')">Card na Editoria</button>
+          <button type="button" class="preview-tab-btn is-active" id="tab-view-materia" onclick="setPreviewView('materia')">Matéria</button>
+          <button type="button" class="preview-tab-btn" id="tab-view-card-home" onclick="setPreviewView('card_home')">Capa</button>
+          <button type="button" class="preview-tab-btn" id="tab-view-card-cat" onclick="setPreviewView('card_categoria')">Editoria</button>
         </div>
-
-        <!-- Seletor de Dispositivo (Desktop, Tablet, Celular) -->
         <div class="preview-device-tabs" role="group" aria-label="Dispositivo">
-          <button type="button" class="preview-tab-btn is-active" id="btn-dev-desktop" onclick="setPreviewDevice('desktop')" title="Desktop (1180px)">Desktop</button>
-          <button type="button" class="preview-tab-btn" id="btn-dev-tablet" onclick="setPreviewDevice('tablet')" title="Tablet (768px)">Tablet</button>
-          <button type="button" class="preview-tab-btn" id="btn-dev-mobile" onclick="setPreviewDevice('mobile')" title="Celular (390px)">Celular</button>
+          <button type="button" class="preview-tab-btn is-active" id="btn-dev-desktop" onclick="setPreviewDevice('desktop')">Computador</button>
+          <button type="button" class="preview-tab-btn" id="btn-dev-tablet" onclick="setPreviewDevice('tablet')">Tablet</button>
+          <button type="button" class="preview-tab-btn" id="btn-dev-mobile" onclick="setPreviewDevice('mobile')">Celular</button>
         </div>
       </div>
-
       <div class="preview-pane__body">
         <div class="preview-viewport-wrap device--desktop" id="preview-viewport-wrap">
           <iframe id="iframe-live-preview" name="iframe-live-preview" class="preview-iframe" title="Pré-visualização da matéria"></iframe>
@@ -402,15 +502,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
       </div>
     </div>
 
-    <!-- Painel lateral com Seções Recolhíveis (Accordion) -->
-    <div class="card" id="painel-lateral-editor" style="padding:0;overflow:hidden">
-      
-      <!-- 1. PUBLICAÇÃO BÁSICA & EDIÇÃO -->
-      <details class="side-details" open>
-        <summary>Publicação &amp; Edição</summary>
-        <div class="side-details-content">
+    <!-- Lateral em 6 Abas -->
+    <aside class="ed-drawer" id="painel-lateral-editor" aria-label="Configurações da reportagem">
+      <div class="ed-drawer__head">
+        <span class="ed-drawer__title">Configurações</span>
+        <button type="button" class="icon-btn icon-btn--sm" id="btn-close-drawer" aria-label="Fechar painel"><?= ui_icon('x', 'ic--sm') ?></button>
+      </div>
+
+      <div class="ed-tabs" role="tablist" aria-label="Seções do painel">
+        <button type="button" class="ed-tab" role="tab" id="ed-tab-publicar" aria-selected="true" aria-controls="ed-panel-publicar">Publicar</button>
+        <button type="button" class="ed-tab" role="tab" id="ed-tab-conteudo" aria-selected="false" aria-controls="ed-panel-conteudo" tabindex="-1">Conteúdo</button>
+        <button type="button" class="ed-tab" role="tab" id="ed-tab-midia" aria-selected="false" aria-controls="ed-panel-midia" tabindex="-1">Mídia</button>
+        <button type="button" class="ed-tab" role="tab" id="ed-tab-seo" aria-selected="false" aria-controls="ed-panel-seo" tabindex="-1">SEO</button>
+        <button type="button" class="ed-tab" role="tab" id="ed-tab-qualidade" aria-selected="false" aria-controls="ed-panel-qualidade" tabindex="-1">Qualidade</button>
+        <button type="button" class="ed-tab" role="tab" id="ed-tab-notas" aria-selected="false" aria-controls="ed-panel-notas" tabindex="-1">Notas e histórico</button>
+      </div>
+
+      <div class="ed-drawer__body">
+
+        <!-- ABA 1: PUBLICAR -->
+        <div class="ed-tabpanel" role="tabpanel" id="ed-panel-publicar" aria-labelledby="ed-tab-publicar">
+          <div class="ed-check-box">
+            <div class="ed-check-box__head">
+              <span>Checklist de publicação</span>
+              <span id="checklist-resumo" class="badge">0/0</span>
+            </div>
+            <ul id="checklist-lista-obrig" class="ed-check-list"></ul>
+            <details class="ed-check-more">
+              <summary>Itens recomendados (<span id="checklist-rec-count">0</span>)</summary>
+              <ul id="checklist-lista-rec" class="ed-check-list" style="margin-top:6px"></ul>
+            </details>
+            <span class="hint"><?= farol_checklist_bloqueia() ? 'Itens obrigatórios bloqueiam aprovar, agendar e publicar.' : 'Itens obrigatórios exibem apenas aviso.' ?></span>
+          </div>
+
           <div class="field">
-            <label class="label" for="campo-status">Status Editorial da Matéria</label>
+            <label class="label" for="campo-status">Status Editorial</label>
             <select name="status" id="campo-status" class="select" onchange="toggleAgendamentoField()">
               <option value="rascunho" <?= ($noticia['status'] === 'rascunho') ? 'selected' : '' ?>>Rascunho</option>
               <option value="revisao" <?= ($noticia['status'] === 'revisao') ? 'selected' : '' ?>>Em Revisão</option>
@@ -422,11 +548,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
           </div>
 
           <div class="field" id="wrap-agendamento" style="<?= ($noticia['status'] === 'agendado') ? '' : 'display:none' ?>">
-            <label class="label" for="campo-agendado-para">Data e Hora de Publicação Automática</label>
+            <label class="label" for="campo-agendado-para">Data e Hora de Publicação</label>
             <input type="datetime-local" name="agendado_para" id="campo-agendado-para" value="<?= !empty($noticia['agendado_para']) ? date('Y-m-d\TH:i', strtotime($noticia['agendado_para'])) : '' ?>" class="input">
-            <span class="hint">A matéria será publicada automaticamente pelo cron nesta data.</span>
+            <span class="hint">Publicação automática na data programada.</span>
           </div>
 
+          <div class="field">
+            <label class="label" for="campo-edicao">Edição Vinculada</label>
+            <select name="edicao_id" id="campo-edicao" class="select">
+              <option value="">Publicação isolada</option>
+              <?php foreach ($lista_edicoes as $ed): ?>
+                <option value="<?= (int)$ed['id'] ?>" <?= ((int)$ed['id'] === (int)($noticia['edicao_id'] ?? 0)) ? 'selected' : '' ?>>
+                  Edição Nº <?= (int)$ed['numero'] ?> — <?= e($ed['mes_ano']) ?>
+                </option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+
+          <div class="field">
+            <label class="label" for="campo-leitura">Tempo de Leitura <small>(min)</small></label>
+            <input type="number" name="tempo_leitura" id="campo-leitura" value="<?= e((string)$noticia['tempo_leitura']) ?>" min="1" max="60" class="input">
+          </div>
+        </div>
+
+        <!-- ABA 2: CONTEÚDO -->
+        <div class="ed-tabpanel" role="tabpanel" id="ed-panel-conteudo" aria-labelledby="ed-tab-conteudo" hidden>
           <div class="field">
             <label class="label" for="campo-categoria">Categoria Editorial *</label>
             <select name="categoria_id" id="campo-categoria" class="select" required>
@@ -437,70 +583,66 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
           </div>
 
           <div class="field">
-            <label class="label" for="campo-edicao">Edição Vinculada do Jornal</label>
-            <select name="edicao_id" id="campo-edicao" class="select">
-              <option value="">Sem vínculo de edição (Publicação isolada)</option>
-              <?php foreach ($lista_edicoes as $ed): ?>
-                <option value="<?= (int)$ed['id'] ?>" <?= ((int)$ed['id'] === (int)($noticia['edicao_id'] ?? 0)) ? 'selected' : '' ?>>
-                  Edição Nº <?= (int)$ed['numero'] ?> — <?= e($ed['mes_ano']) ?> (<?= e($ed['titulo']) ?>)
-                </option>
-              <?php endforeach; ?>
-            </select>
-          </div>
-
-          <div class="field">
-            <label class="label">Autores Discentes (Múltipla Seleção) *</label>
+            <label class="label">Autores Discentes *</label>
             <div class="authors-multiselect-list">
-              <?php foreach ($lista_autores as $aut): 
+              <?php foreach ($lista_autores as $aut):
                 $isChecked = in_array((int)$aut['id'], (array)$noticia['autores_ids'], true);
               ?>
                 <label class="author-checkbox-label">
-                  <input type="checkbox" name="autores_ids[]" value="<?= (int)$aut['id'] ?>" data-nome="<?= e($aut['nome']) ?>" <?= $isChecked ? 'checked' : '' ?>>
+                  <input type="checkbox" class="author-checkbox-item" name="autores_ids[]" value="<?= (int)$aut['id'] ?>" data-nome="<?= e($aut['nome']) ?>" <?= $isChecked ? 'checked' : '' ?>>
                   <span><strong><?= e($aut['nome']) ?></strong> <small class="muted">(<?= e((string)($aut['turma'] ?? $aut['cargo'] ?? '')) ?>)</small></span>
                 </label>
               <?php endforeach; ?>
             </div>
-            <span class="hint">Selecione todos os alunos autores desta cobertura.</span>
           </div>
 
           <div class="field">
-            <label class="label" for="campo-orientador">Professor Orientador Pedagógico</label>
-            <input type="text" name="professor_orientador" id="campo-orientador" value="<?= e((string)$noticia['professor_orientador']) ?>" placeholder="Ex: Prof. Dr. Hamilton Queiroz" class="input">
+            <label class="label" for="campo-orientador">Professor Orientador</label>
+            <input type="text" name="professor_orientador" id="campo-orientador" value="<?= e((string)$noticia['professor_orientador']) ?>" placeholder="Ex: Prof. Hamilton Queiroz" class="input">
           </div>
 
           <div class="field">
-            <label class="label" for="campo-leitura">Tempo de Leitura <small>(minutos)</small></label>
-            <input type="number" name="tempo_leitura" id="campo-leitura" value="<?= e((string)$noticia['tempo_leitura']) ?>" min="1" max="60" class="input">
+            <div class="row row--between">
+              <label class="label">Fontes consultadas</label>
+              <span class="badge" id="fontes-contador">0</span>
+            </div>
+            <input type="hidden" name="fontes_form" value="1">
+            <?php if (empty($fontes_lista)): ?>
+              <span class="hint">Nenhuma fonte cadastrada. <a href="<?= BASE_URL ?>/admin/fontes.php" target="_blank" rel="noopener" class="link">Abrir Banco de fontes</a></span>
+            <?php else: ?>
+              <input type="search" id="fontes-busca" class="input input--sm" placeholder="Buscar fonte…" aria-label="Buscar fonte" style="margin-bottom:6px">
+              <div class="authors-multiselect-list" id="fontes-lista" style="max-height:150px">
+                <?php foreach ($fontes_lista as $f):
+                  $marcada = in_array((int)$f['id'], (array)$noticia['fontes_ids'], true);
+                  $desc_f = trim((string)$f['funcao'] . (!empty($f['funcao']) && !empty($f['instituicao']) ? ' · ' : '') . (string)$f['instituicao']);
+                ?>
+                  <label class="author-checkbox-label fonte-item" data-busca="<?= e(mb_strtolower($f['nome'] . ' ' . $desc_f, 'UTF-8')) ?>">
+                    <input type="checkbox" name="fontes_ids[]" value="<?= (int)$f['id'] ?>" <?= $marcada ? 'checked' : '' ?>>
+                    <span><strong><?= e($f['nome']) ?></strong><?= $desc_f !== '' ? ' <small class="muted">(' . e($desc_f) . ')</small>' : '' ?></span>
+                  </label>
+                <?php endforeach; ?>
+              </div>
+            <?php endif; ?>
           </div>
-        </div>
-      </details>
 
-      <!-- 2. ELEMENTOS EDITORIAIS DE DESTAQUE -->
-      <details class="side-details" open>
-        <summary>Elementos Editoriais</summary>
-        <div class="side-details-content">
           <div class="field">
             <label class="label" for="campo-chapeu">Chapéu Editorial</label>
-            <input type="text" name="chapeu" id="campo-chapeu" value="<?= e((string)($noticia['chapeu'] ?? '')) ?>" placeholder="Ex: PREMIAÇÃO NACIONAL, SEMIFINAL" class="input">
-            <span class="hint">Exibido em caixa alta logo acima do título.</span>
+            <input type="text" name="chapeu" id="campo-chapeu" value="<?= e((string)($noticia['chapeu'] ?? '')) ?>" placeholder="Ex: PREMIAÇÃO NACIONAL" class="input">
           </div>
 
           <div class="field">
-            <label class="label" for="campo-citacao">Citação em Destaque (Pull Quote)</label>
-            <textarea name="citacao_destaque" id="campo-citacao" rows="2" placeholder="Frase marcante da entrevista ou matéria..." class="textarea"><?= e((string)($noticia['citacao_destaque'] ?? '')) ?></textarea>
+            <label class="label" for="campo-citacao">Citação em Destaque</label>
+            <textarea name="citacao_destaque" id="campo-citacao" rows="2" placeholder="Frase marcante da matéria..." class="textarea"><?= e((string)($noticia['citacao_destaque'] ?? '')) ?></textarea>
           </div>
 
           <div class="field">
             <label class="label" for="campo-citacao-autor">Autor da Citação</label>
-            <input type="text" name="citacao_autor" id="campo-citacao-autor" value="<?= e((string)($noticia['citacao_autor'] ?? '')) ?>" placeholder="Ex: Beatriz Vasconcelos, 3º Ano Automação" class="input">
+            <input type="text" name="citacao_autor" id="campo-citacao-autor" value="<?= e((string)($noticia['citacao_autor'] ?? '')) ?>" placeholder="Ex: Beatriz Vasconcelos, 3º Ano" class="input">
           </div>
         </div>
-      </details>
 
-      <!-- 3. IMAGEM DE CAPA & CRÉDITOS -->
-      <details class="side-details" open>
-        <summary>Imagem de Capa &amp; Créditos</summary>
-        <div class="side-details-content">
+        <!-- ABA 3: MÍDIA -->
+        <div class="ed-tabpanel" role="tabpanel" id="ed-panel-midia" aria-labelledby="ed-tab-midia" hidden>
           <div class="cover-box">
             <img src="<?= BASE_URL ?>/<?= e((string)$noticia['imagem_capa']) ?>" alt="Pré-visualização da capa" id="preview-capa" <?= empty($noticia['imagem_capa']) ? 'hidden' : '' ?>>
             <div class="cover-box__empty" id="capa-vazia" <?= !empty($noticia['imagem_capa']) ? 'hidden' : '' ?>>Sem imagem de capa</div>
@@ -510,111 +652,206 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
             <button type="button" class="btn btn--sm" onclick="openMediaModalForCover()"><?= ui_icon('image', 'ic--sm') ?> Selecionar da biblioteca</button>
             <a href="<?= BASE_URL ?>/admin/media.php" target="_blank" rel="noopener" class="link text-sm">Biblioteca <?= ui_icon('external', 'ic--sm') ?></a>
           </div>
-
           <div class="field">
             <label class="label" for="campo-legenda-capa">Legenda da Foto de Capa</label>
             <textarea name="legenda_capa" id="campo-legenda-capa" rows="2" placeholder="Descreva o que acontece na fotografia..." class="textarea"><?= e((string)($noticia['legenda_capa'] ?? '')) ?></textarea>
           </div>
-
           <div class="field">
-            <label class="label" for="campo-credito-foto">Crédito Fotográfico da Capa</label>
+            <label class="label" for="campo-credito-foto">Crédito Fotográfico</label>
             <input type="text" name="credito_foto" id="campo-credito-foto" value="<?= e((string)($noticia['credito_foto'] ?? '')) ?>" placeholder="Ex: Foto: Marina Costa / O Farol" class="input">
           </div>
         </div>
-      </details>
 
-      <!-- 4. POSICIONAMENTO NA CAPA (HOMEPAGE) -->
-      <details class="side-details">
-        <summary>Posicionamento na Capa</summary>
-        <div class="side-details-content">
+        <!-- ABA 4: SEO -->
+        <div class="ed-tabpanel" role="tabpanel" id="ed-panel-seo" aria-labelledby="ed-tab-seo" hidden>
           <div class="field">
-            <label class="label" for="campo-posicao-home">Posição de Destaque na Capa</label>
-            <select name="posicao_homepage" id="campo-posicao-home" class="select" onchange="checkHomepagePositionConflict()">
-              <option value="nenhuma" <?= ($noticia['posicao_homepage'] === 'nenhuma') ? 'selected' : '' ?>>Nenhuma (Fluxo cronológico normal)</option>
-              <option value="manchete_hero" <?= ($noticia['posicao_homepage'] === 'manchete_hero') ? 'selected' : '' ?>>Manchete Principal (Hero Superior)</option>
-              <option value="ciencia_tecnica" <?= ($noticia['posicao_homepage'] === 'ciencia_tecnica') ? 'selected' : '' ?>>Ciência &amp; Prática Técnica</option>
-              <option value="jogos_esportes" <?= ($noticia['posicao_homepage'] === 'jogos_esportes') ? 'selected' : '' ?>>Jogos Escolares Interclasses</option>
-              <option value="cultura_empreendedorismo" <?= ($noticia['posicao_homepage'] === 'cultura_empreendedorismo') ? 'selected' : '' ?>>Cultura &amp; Empreendedorismo</option>
-              <option value="coluna_opiniao" <?= ($noticia['posicao_homepage'] === 'coluna_opiniao') ? 'selected' : '' ?>>Coluna de Opinião &amp; Cotidiano</option>
-            </select>
+            <label class="label" for="campo-meta-desc">Meta Description <small>(<span id="char-count-meta">0</span> / 155)</small></label>
+            <textarea name="meta_description" id="campo-meta-desc" rows="3" maxlength="180" placeholder="Resumo para buscadores..." class="textarea"><?= e((string)($noticia['meta_description'] ?? '')) ?></textarea>
           </div>
-
-          <div id="box-conflito-posicao" style="display:none;padding:10px;background:#fef2f2;border:1px solid #fecaca;border-radius:var(--r-sm);font-size:12px;color:#991b1b">
-            ⚠️ <strong>Atenção:</strong> Esta posição na capa está atualmente ocupada por: <em id="titulo-materia-substituida"></em>. Ao publicar, ela será substituída por esta reportagem.
-          </div>
-
           <div class="field">
-            <label class="label" for="campo-ordem-home">Ordem de Prioridade na Home</label>
-            <input type="number" name="ordem_home" id="campo-ordem-home" value="<?= (int)($noticia['ordem_home'] ?? 0) ?>" class="input">
-            <span class="hint">Valores menores aparecem primeiro dentro da mesma seção.</span>
+            <label class="label" for="campo-meta-keywords">Palavras-chave</label>
+            <input type="text" name="meta_keywords" id="campo-meta-keywords" value="<?= e((string)($noticia['meta_keywords'] ?? '')) ?>" placeholder="robótica, sesc, senac, ciência" class="input">
           </div>
-        </div>
-      </details>
-
-      <!-- 5. URL AMIGÁVEL & SLUG EM TEMPO REAL -->
-      <details class="side-details" open>
-        <summary>URL Amigável (Slug)</summary>
-        <div class="side-details-content">
-          <div class="field">
-            <label class="label" for="campo-slug">Slug da Matéria</label>
-            <input type="text" name="slug" id="campo-slug" value="<?= e((string)$noticia['slug']) ?>" placeholder="gerado a partir do título" class="input mono">
-            <div id="slug-feedback" style="margin-top:4px;font-size:11.5px"></div>
-            <span class="hint">/noticia/<span id="slug-preview"><?= e((string)$noticia['slug']) ?></span></span>
-            <?php if ($id > 0 && $noticia['status'] === 'publicado'): ?>
-              <div id="slug-change-warning" style="display:none;margin-top:6px;padding:8px;background:#fffbeb;border:1px solid #fef3c7;border-radius:4px;font-size:11.5px;color:#b45309">
-                ⚠️ <strong>Aviso:</strong> Esta matéria já foi publicada. Alterar o slug pode quebrar links compartilhados anteriormente.
-              </div>
-            <?php endif; ?>
-          </div>
-        </div>
-      </details>
-
-      <!-- 6. OTIMIZAÇÃO PARA BUSCADORES (SEO) & PREVIEW GOOGLE -->
-      <details class="side-details">
-        <summary>SEO &amp; Redes Sociais</summary>
-        <div class="side-details-content">
-          <div class="field">
-            <label class="label" for="campo-meta-desc">Meta Description <small>(<span id="char-count-meta">0</span> / 155 carac.)</small></label>
-            <textarea name="meta_description" id="campo-meta-desc" rows="3" maxlength="180" placeholder="Resumo atrativo para motores de busca e compartilhamento..." class="textarea"><?= e((string)($noticia['meta_description'] ?? '')) ?></textarea>
-          </div>
-
-          <div class="field">
-            <label class="label" for="campo-meta-keywords">Palavras-chave (Keywords)</label>
-            <input type="text" name="meta_keywords" id="campo-meta-keywords" value="<?= e((string)($noticia['meta_keywords'] ?? '')) ?>" placeholder="robótica, sesc, senac, inovação, ciência" class="input">
-          </div>
-
-          <!-- Snippet Google Preview -->
           <div>
-            <span class="label" style="margin-bottom:6px">Pré-visualização no Google</span>
+            <span class="label" style="display:block;margin-bottom:6px">Pré-visualização no Google</span>
             <div class="seo-google-snippet">
               <div class="seo-google-url"><?= BASE_URL ?>/noticia/<span id="seo-preview-slug"><?= e((string)$noticia['slug']) ?></span></div>
               <div class="seo-google-title" id="seo-preview-title"><?= e($noticia['titulo'] ?: 'Título da reportagem') ?> — O FAROL</div>
               <div class="seo-google-desc" id="seo-preview-desc"><?= e($noticia['meta_description'] ?: ($noticia['subtitulo'] ?: 'Leia a cobertura completa no jornal escolar O Farol.')) ?></div>
             </div>
           </div>
-        </div>
-      </details>
 
-      <!-- 7. NOTAS EDITORIAIS INTERNAS (Diálogo Orientador-Redator) -->
-      <?php if ($id > 0): ?>
-      <details class="side-details" open>
-        <summary>Notas Editoriais (Orientação) <span id="notas-count-badge" class="badge badge--brand badge--sm" style="display:none">0</span></summary>
-        <div class="side-details-content">
-          <div id="lista-notas-editoriais" style="max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:10px">
-            <span class="muted text-sm">Carregando notas...</span>
-          </div>
-          <div class="field" style="margin-bottom:6px">
-            <textarea id="novo-texto-nota" rows="2" placeholder="Orientação ou observação para a equipe..." class="textarea" style="font-size:12.5px"></textarea>
-          </div>
-          <button type="button" class="btn btn--sm btn--primary" onclick="adicionarNotaEditorial()"><?= ui_icon('plus', 'ic--sm') ?> Adicionar nota</button>
-        </div>
-      </details>
-      <?php endif; ?>
+          <details class="ed-advanced">
+            <summary>Avançado (URL e Capa)</summary>
+            <div class="ed-advanced__body">
+              <div class="field">
+                <label class="label" for="campo-slug">Slug da URL</label>
+                <input type="text" name="slug" id="campo-slug" value="<?= e((string)$noticia['slug']) ?>" placeholder="gerado a partir do título" class="input mono">
+                <div id="slug-feedback" style="font-size:11.5px"></div>
+                <span class="hint">/noticia/<span id="slug-preview"><?= e((string)$noticia['slug']) ?></span></span>
+                <?php if ($id > 0 && $noticia['status'] === 'publicado'): ?>
+                  <div id="slug-change-warning" style="display:none;padding:8px;background:var(--warn-bg);border:1px solid var(--warn-line);border-radius:4px;font-size:11.5px;color:var(--warn)">
+                    Esta matéria já foi publicada. Alterar o slug pode quebrar links anteriores.
+                  </div>
+                <?php endif; ?>
+              </div>
 
-    </div>
+              <div class="field">
+                <label class="label" for="campo-posicao-home">Posição na Capa</label>
+                <select name="posicao_homepage" id="campo-posicao-home" class="select" onchange="checkHomepagePositionConflict()">
+                  <option value="nenhuma" <?= ($noticia['posicao_homepage'] === 'nenhuma') ? 'selected' : '' ?>>Nenhuma (Fluxo normal)</option>
+                  <option value="manchete_hero" <?= ($noticia['posicao_homepage'] === 'manchete_hero') ? 'selected' : '' ?>>Manchete Principal</option>
+                  <option value="ciencia_tecnica" <?= ($noticia['posicao_homepage'] === 'ciencia_tecnica') ? 'selected' : '' ?>>Ciência &amp; Prática Técnica</option>
+                  <option value="jogos_esportes" <?= ($noticia['posicao_homepage'] === 'jogos_esportes') ? 'selected' : '' ?>>Jogos Escolares</option>
+                  <option value="cultura_empreendedorismo" <?= ($noticia['posicao_homepage'] === 'cultura_empreendedorismo') ? 'selected' : '' ?>>Cultura &amp; Empreendedorismo</option>
+                  <option value="coluna_opiniao" <?= ($noticia['posicao_homepage'] === 'coluna_opiniao') ? 'selected' : '' ?>>Coluna de Opinião</option>
+                </select>
+              </div>
+              <div id="box-conflito-posicao" style="display:none;padding:8px;background:var(--bad-bg);border:1px solid var(--bad-line);border-radius:4px;font-size:11.5px;color:var(--bad)">
+                Posição ocupada por <em id="titulo-materia-substituida"></em>. Ao publicar, será substituída.
+              </div>
+              <div class="field">
+                <label class="label" for="campo-ordem-home">Ordem na Home</label>
+                <input type="number" name="ordem_home" id="campo-ordem-home" value="<?= (int)($noticia['ordem_home'] ?? 0) ?>" class="input">
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <!-- ABA 5: QUALIDADE -->
+        <div class="ed-tabpanel" role="tabpanel" id="ed-panel-qualidade" aria-labelledby="ed-tab-qualidade" hidden>
+          <div style="display:flex;flex-wrap:wrap;gap:6px">
+            <button type="button" class="btn btn--sm" id="btn-rev-regras">Revisar (regras)</button>
+            <button type="button" class="btn btn--sm" id="btn-rev-ia">Revisar com IA</button>
+            <button type="button" class="btn btn--sm" id="btn-originalidade">Originalidade</button>
+          </div>
+          <div id="qual-resultado" aria-live="polite" style="font-size:12.5px;display:grid;gap:8px"></div>
+          <div style="border-top:1px solid var(--line);padding-top:12px">
+            <div class="strong text-sm" style="margin-bottom:6px">Acessibilidade do texto</div>
+            <ul id="a11y-lista" style="margin:0;padding-left:16px;font-size:12.5px;display:grid;gap:3px"></ul>
+          </div>
+        </div>
+
+        <!-- ABA 6: NOTAS E HISTÓRICO -->
+        <div class="ed-tabpanel" role="tabpanel" id="ed-panel-notas" aria-labelledby="ed-tab-notas" hidden>
+          <?php if ($id > 0): ?>
+            <div>
+              <div class="row row--between" style="margin-bottom:8px">
+                <span class="strong text-sm">Notas do orientador</span>
+                <span id="notas-count-badge" class="badge badge--brand" style="display:none">0</span>
+              </div>
+              <div id="lista-notas-editoriais" style="max-height:200px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:10px">
+                <span class="muted text-sm">Carregando notas...</span>
+              </div>
+              <div class="field" style="margin-bottom:8px">
+                <textarea id="novo-texto-nota" rows="2" placeholder="Orientação para a equipe..." class="textarea" style="font-size:12.5px"></textarea>
+              </div>
+              <button type="button" class="btn btn--sm btn--primary" onclick="adicionarNotaEditorial()"><?= ui_icon('plus', 'ic--sm') ?> Adicionar nota</button>
+            </div>
+
+            <div style="border-top:1px solid var(--line);padding-top:12px">
+              <a href="<?= BASE_URL ?>/admin/history.php?id=<?= $id ?>" class="btn btn--sm btn--block"><?= ui_icon('history', 'ic--sm') ?> Ver histórico de versões</a>
+            </div>
+
+            <?php if (($noticia['status'] ?? '') === 'publicado' && can('correcoes.publicar')): ?>
+              <div style="border-top:1px solid var(--line);padding-top:12px;display:grid;gap:8px">
+                <span class="strong text-sm">Correções públicas</span>
+                <select id="corr-tipo" class="select select--sm" aria-label="Tipo"><option value="correcao">Correção</option><option value="atualizacao">Atualização</option></select>
+                <textarea id="corr-texto" rows="2" class="textarea" maxlength="1000" placeholder="Descreva a correção ou atualização..."></textarea>
+                <button type="button" class="btn btn--sm btn--primary" id="btn-corr-add">Publicar registro</button>
+                <ul id="corr-lista" style="list-style:none;margin:4px 0 0;padding:0;display:grid;gap:6px;font-size:12px"></ul>
+              </div>
+            <?php endif; ?>
+          <?php else: ?>
+            <p class="muted text-sm">Salve a reportagem como rascunho para habilitar notas editoriais e histórico de versões.</p>
+          <?php endif; ?>
+        </div>
+
+      </div>
+    </aside>
 
   </div>
+
+  <!-- Rodapé fixo com métricas em tempo real -->
+  <footer class="ed-statusbar" aria-label="Métricas do texto">
+    <div class="ed-statusbar__metrics">
+      <span><strong id="contador-palavras">0</strong> palavras</span>
+      <span>·</span>
+      <span><strong id="contador-caracteres">0</strong> caracteres</span>
+      <span>·</span>
+      <span><strong id="sugestao-leitura">1</strong> min leitura</span>
+      <span>·</span>
+      <span>Legibilidade: <strong id="ed-flesch-label">—</strong></span>
+    </div>
+    <div class="ed-statusbar__tools">
+      <button type="button" class="btn btn--ghost btn--sm" id="btn-open-cmdk" title="Paleta de comandos (Ctrl+K)">Comandos <span class="kbd" style="position:static;margin-left:4px">Ctrl+K</span></button>
+      <button type="button" class="icon-btn icon-btn--sm" id="btn-open-help" aria-label="Atalhos de teclado" title="Atalhos (?)">?</button>
+    </div>
+  </footer>
 </form>
+
+<!-- Barra flutuante de seleção -->
+<div id="ed-float-bar" class="ed-float-bar" role="toolbar" aria-label="Formatação rápida">
+  <button type="button" data-fcmd="bold" title="Negrito"><strong>B</strong></button>
+  <button type="button" data-fcmd="italic" title="Itálico"><em>I</em></button>
+  <button type="button" data-fcmd="link" title="Link">🔗</button>
+  <button type="button" data-fcmd="h2" title="Intertítulo H2">H2</button>
+  <button type="button" data-fcmd="quote" title="Citação">“”</button>
+</div>
+
+<!-- Menu "/" para blocos -->
+<div id="ed-slash-menu" class="ed-slash-menu" role="menu" aria-label="Inserir bloco">
+  <button type="button" class="ed-slash-item" data-slash="p"><span>Parágrafo</span><small>Texto</small></button>
+  <button type="button" class="ed-slash-item" data-slash="h2"><span>Intertítulo H2</span><small>Seção</small></button>
+  <button type="button" class="ed-slash-item" data-slash="h3"><span>Subtítulo H3</span><small>Subseção</small></button>
+  <button type="button" class="ed-slash-item" data-slash="ul"><span>Lista com marcadores</span><small>Lista</small></button>
+  <button type="button" class="ed-slash-item" data-slash="quote"><span>Citação editorial</span><small>Destaque</small></button>
+  <button type="button" class="ed-slash-item" data-slash="img"><span>Imagem da biblioteca</span><small>Mídia</small></button>
+</div>
+
+<!-- Popover de correção inline -->
+<div id="ed-issue-popover" class="ed-issue-popover" role="dialog" aria-label="Sugestão de revisão">
+  <div class="row row--between">
+    <span class="badge badge--warn" id="ed-issue-type">Revisão</span>
+    <button type="button" class="icon-btn icon-btn--sm" id="ed-issue-close" aria-label="Fechar"><?= ui_icon('x', 'ic--sm') ?></button>
+  </div>
+  <div id="ed-issue-motivo" class="muted" style="font-size:12px"></div>
+  <div id="ed-issue-sugestao" class="strong" style="font-size:12.5px"></div>
+  <button type="button" class="btn btn--sm btn--primary" id="ed-issue-apply">Aplicar sugestão</button>
+</div>
+
+<!-- Modal: Paleta de comandos (Ctrl+K) -->
+<div id="modal-cmdk" class="modal" role="dialog" aria-modal="true" aria-label="Paleta de comandos">
+  <div class="modal__panel modal__panel--sm">
+    <div class="modal__head" style="padding:12px 16px">
+      <input type="search" id="ed-cmdk-input" class="input input--sm" placeholder="Digite um comando…" aria-label="Buscar comando" style="border:0;box-shadow:none;padding-left:0">
+      <button type="button" class="icon-btn icon-btn--sm" data-modal-close aria-label="Fechar"><?= ui_icon('x', 'ic--sm') ?></button>
+    </div>
+    <div class="modal__body" style="padding:8px">
+      <div class="ed-cmdk-list" id="ed-cmdk-list"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Ajuda de atalhos (?) -->
+<div id="modal-ed-help" class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo-ed-help">
+  <div class="modal__panel modal__panel--sm">
+    <div class="modal__head">
+      <h3 class="modal__title" id="titulo-ed-help">Atalhos do editor</h3>
+      <button type="button" class="icon-btn icon-btn--sm" data-modal-close aria-label="Fechar"><?= ui_icon('x', 'ic--sm') ?></button>
+    </div>
+    <div class="modal__body">
+      <dl class="kv">
+        <div><span>Paleta de comandos</span><span class="ed-cmdk-kbd">Ctrl / Cmd + K</span></div>
+        <div><span>Salvar rascunho rápido</span><span class="ed-cmdk-kbd">Ctrl / Cmd + S</span></div>
+        <div><span>Alternar painel lateral</span><span class="ed-cmdk-kbd">Ctrl / Cmd + .</span></div>
+        <div><span>Alternar pré-visualização</span><span class="ed-cmdk-kbd">Ctrl / Cmd + P</span></div>
+        <div><span>Negrito / Itálico</span><span class="ed-cmdk-kbd">Ctrl + B / I</span></div>
+        <div><span>Inserir bloco no texto</span><span class="ed-cmdk-kbd">/</span></div>
+      </dl>
+    </div>
+  </div>
+</div>
 
 <!-- Modal: Inserção de Imagem com Acessibilidade (Alt, Legenda, Crédito Obrigatórios) -->
 <div id="modal-inserir-midia" class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo-inserir-midia">
@@ -667,6 +904,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
   var form = document.getElementById('form-editor');
   var wysiwyg = document.getElementById('wysiwyg-editor');
   var htmlTextarea = document.getElementById('corpo-materia-html');
+  var shell = document.getElementById('editor-main-layout');
   var isHtmlView = false;
   var iframe = document.getElementById('iframe-live-preview');
   var currentView = 'materia';
@@ -675,10 +913,70 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
   var debounceTimer = null;
   var savedRange = null;
 
-  // 1. Sincronização WYSIWYG <-> Textarea HTML
+  /* ---- 1. Modo foco e lateral em abas (localStorage + teclado) ---- */
+  var btnToggleDrawer = document.getElementById('btn-toggle-drawer');
+  var btnCloseDrawer = document.getElementById('btn-close-drawer');
+
+  function setDrawerOpen(open) {
+    if (!shell) return;
+    shell.classList.toggle('is-drawer-open', open);
+    if (btnToggleDrawer) btnToggleDrawer.setAttribute('aria-expanded', open ? 'true' : 'false');
+    try { localStorage.setItem('farol_ed_drawer', open ? '1' : '0'); } catch (e) {}
+  }
+
+  if (btnToggleDrawer) {
+    btnToggleDrawer.addEventListener('click', function () {
+      setDrawerOpen(!shell.classList.contains('is-drawer-open'));
+    });
+  }
+  if (btnCloseDrawer) {
+    btnCloseDrawer.addEventListener('click', function () { setDrawerOpen(false); });
+  }
+  try {
+    if (localStorage.getItem('farol_ed_drawer') === '1') setDrawerOpen(true);
+  } catch (e) {}
+
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.ed-tab[role="tab"]'));
+  function activateTab(tab) {
+    tabs.forEach(function (t) {
+      var sel = (t === tab);
+      t.setAttribute('aria-selected', sel ? 'true' : 'false');
+      t.setAttribute('tabindex', sel ? '0' : '-1');
+      var panel = document.getElementById(t.getAttribute('aria-controls'));
+      if (panel) panel.hidden = !sel;
+    });
+  }
+  tabs.forEach(function (tab, idx) {
+    tab.addEventListener('click', function () { activateTab(tab); });
+    tab.addEventListener('keydown', function (e) {
+      var next = null;
+      if (e.key === 'ArrowRight') next = tabs[(idx + 1) % tabs.length];
+      else if (e.key === 'ArrowLeft') next = tabs[(idx - 1 + tabs.length) % tabs.length];
+      else if (e.key === 'Home') next = tabs[0];
+      else if (e.key === 'End') next = tabs[tabs.length - 1];
+      if (next) { e.preventDefault(); activateTab(next); next.focus(); }
+    });
+  });
+
+  window.openDrawerTab = function (tabId) {
+    setDrawerOpen(true);
+    var t = document.getElementById(tabId);
+    if (t) { activateTab(t); t.focus(); }
+  };
+
+  /* ---- 2. Sincronização WYSIWYG <-> HTML (limpando marcações de revisão) ---- */
+  function getCleanWysiwygHtml() {
+    if (!wysiwyg) return '';
+    var clone = wysiwyg.cloneNode(true);
+    clone.querySelectorAll('.ed-issue-mark').forEach(function (m) {
+      m.replaceWith(document.createTextNode(m.textContent));
+    });
+    return clone.innerHTML;
+  }
+
   function syncWysiwygToTextarea() {
     if (!isHtmlView && wysiwyg && htmlTextarea) {
-      htmlTextarea.value = wysiwyg.innerHTML;
+      htmlTextarea.value = getCleanWysiwygHtml();
     }
   }
 
@@ -688,7 +986,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
     }
   }
 
-  // 2. Alternar entre Modo Visual e Modo Código HTML
   window.toggleHtmlMode = function () {
     isHtmlView = !isHtmlView;
     var btn = document.getElementById('btn-toggle-html');
@@ -707,7 +1004,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
     triggerPreviewUpdate(true);
   };
 
-  // 3. Execução de comandos do editor com suporte a seleção preservada
   window.execCmd = function (cmd, val) {
     if (isHtmlView) return;
     wysiwyg.focus();
@@ -717,87 +1013,88 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
     triggerPreviewUpdate(false);
   };
 
-  // Atalhos de teclado (Ctrl+B, Ctrl+I, Ctrl+K, Ctrl+Z, Ctrl+Y)
   wysiwyg.addEventListener('keydown', function (e) {
     if (e.ctrlKey || e.metaKey) {
-      if (e.key === 'b' || e.key === 'B') {
-        e.preventDefault();
-        execCmd('bold');
-      } else if (e.key === 'i' || e.key === 'I') {
-        e.preventDefault();
-        execCmd('italic');
-      } else if (e.key === 'k' || e.key === 'K') {
-        e.preventDefault();
-        insertLinkPrompt();
-      }
+      if (e.key === 'b' || e.key === 'B') { e.preventDefault(); execCmd('bold'); }
+      else if (e.key === 'i' || e.key === 'I') { e.preventDefault(); execCmd('italic'); }
+      else if (e.key === 'l' || e.key === 'L') { e.preventDefault(); insertLinkPrompt(); }
     }
   });
 
-  // Limpeza de estilos colados de Word / Google Docs
   wysiwyg.addEventListener('paste', function (e) {
     e.preventDefault();
     var text = (e.clipboardData || window.clipboardData).getData('text/html') || (e.clipboardData || window.clipboardData).getData('text/plain');
-
     if (text) {
-      // Limpeza de tags desnecessárias e atributos de estilo
       var temp = document.createElement('div');
       temp.innerHTML = text;
-
-      // Remove comentários Mso e tags <style>
-      temp.querySelectorAll('style, script, meta, link').forEach(function(el){ el.remove(); });
-      temp.querySelectorAll('*').forEach(function(el){
-        el.removeAttribute('style');
-        el.removeAttribute('class');
-        el.removeAttribute('lang');
+      temp.querySelectorAll('style, script, meta, link').forEach(function (el) { el.remove(); });
+      temp.querySelectorAll('*').forEach(function (el) {
+        el.removeAttribute('style'); el.removeAttribute('class'); el.removeAttribute('lang');
       });
-
-      var cleanHtml = temp.innerHTML.replace(/<!--[\s\S]*?-->/g, '');
-      document.execCommand('insertHTML', false, cleanHtml);
+      document.execCommand('insertHTML', false, temp.innerHTML.replace(/<!--[\s\S]*?-->/g, ''));
       syncWysiwygToTextarea();
       updateWordCount();
       triggerPreviewUpdate(false);
     }
   });
 
-  // Inserir link com validação
   window.insertLinkPrompt = function () {
     if (isHtmlView) return;
     var url = window.prompt('Digite a URL do link (ex: https://...):');
     if (url) {
       url = url.trim();
-      if (!/^https?:\/\//i.test(url) && !/^mailto:/i.test(url) && !url.startsWith('/')) {
-        url = 'https://' + url;
-      }
+      if (!/^https?:\/\//i.test(url) && !/^mailto:/i.test(url) && !url.startsWith('/')) url = 'https://' + url;
       execCmd('createLink', url);
     }
   };
 
-  // Contagem de palavras, caracteres e cálculo de tempo de leitura (~200 palavras/min)
+  /* ---- 3. Contagem de palavras, tempo de leitura e Flesch em tempo real ---- */
+  function countSyllablesPt(word) {
+    var w = word.toLowerCase().replace(/[^a-záéíóúâêôãõàüç]/g, '');
+    if (!w) return 0;
+    var m = w.match(/[aeiouáéíóúâêôãõàü]+/g);
+    return m ? Math.max(1, m.length) : 1;
+  }
+
+  function calcFleschLabel(text, wordCount) {
+    if (wordCount < 15) return '—';
+    var sentences = text.split(/[.!?]+/).filter(function (s) { return s.trim().length > 0; }).length || 1;
+    var words = text.trim().split(/\s+/).filter(Boolean);
+    var syllables = 0;
+    words.forEach(function (w) { syllables += countSyllablesPt(w); });
+    var flesch = Math.round(248.835 - 1.015 * (wordCount / sentences) - 84.6 * (syllables / wordCount));
+    if (flesch >= 75) return 'Muito fácil (' + flesch + ')';
+    if (flesch >= 55) return 'Adequada (' + flesch + ')';
+    if (flesch >= 35) return 'Média (' + flesch + ')';
+    return 'Complexa (' + flesch + ')';
+  }
+
   function updateWordCount() {
     var text = wysiwyg.innerText || wysiwyg.textContent || '';
-    var words = text.trim().split(/\s+/).filter(function(w){ return w.length > 0; });
+    var words = text.trim().split(/\s+/).filter(function (w) { return w.length > 0; });
     var wordCount = words.length;
     var charCount = text.length;
 
     var cw = document.getElementById('contador-palavras');
     var cc = document.getElementById('contador-caracteres');
     var cl = document.getElementById('sugestao-leitura');
+    var cf = document.getElementById('ed-flesch-label');
     if (cw) cw.textContent = wordCount;
     if (cc) cc.textContent = charCount;
+    if (cf) cf.textContent = calcFleschLabel(text, wordCount);
 
     var readingTime = Math.max(1, Math.ceil(wordCount / 200));
     if (cl) cl.textContent = readingTime;
 
     var campoLeitura = document.getElementById('campo-leitura');
     var bylineLeitura = document.getElementById('byline-leitura');
-    // Atualiza automaticamente o campo de minutos se ainda não tiver sido editado manualmente
     if (campoLeitura && (!campoLeitura.value || campoLeitura.dataset.userEdited !== 'true')) {
       campoLeitura.value = readingTime;
       if (bylineLeitura) bylineLeitura.textContent = readingTime;
     }
   }
 
-  document.getElementById('campo-leitura')?.addEventListener('input', function(){
+  document.getElementById('campo-leitura')?.addEventListener('input', function () {
     this.dataset.userEdited = 'true';
     var byline = document.getElementById('byline-leitura');
     if (byline) byline.textContent = this.value || '1';
@@ -814,7 +1111,83 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
     triggerPreviewUpdate(false);
   });
 
-  // 4. Modal de Inserção de Imagem com Acessibilidade (media_library)
+  /* ---- 4. Barra flutuante de seleção & menu "/" ---- */
+  var floatBar = document.getElementById('ed-float-bar');
+  var slashMenu = document.getElementById('ed-slash-menu');
+
+  function positionFloatBar() {
+    if (!floatBar || isHtmlView) return;
+    var sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount || !wysiwyg.contains(sel.anchorNode)) {
+      floatBar.classList.remove('is-open');
+      return;
+    }
+    var rect = sel.getRangeAt(0).getBoundingClientRect();
+    if (!rect.width && !rect.height) { floatBar.classList.remove('is-open'); return; }
+    floatBar.style.left = Math.max(12, Math.min(window.innerWidth - 190, rect.left + rect.width / 2 - 85)) + 'px';
+    floatBar.style.top = Math.max(12, rect.top - 42) + 'px';
+    floatBar.classList.add('is-open');
+  }
+
+  document.addEventListener('selectionchange', function () {
+    if (document.activeElement === wysiwyg) positionFloatBar();
+    else if (floatBar) floatBar.classList.remove('is-open');
+  });
+
+  if (floatBar) {
+    floatBar.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    floatBar.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-fcmd]');
+      if (!btn) return;
+      var cmd = btn.getAttribute('data-fcmd');
+      if (cmd === 'bold') execCmd('bold');
+      else if (cmd === 'italic') execCmd('italic');
+      else if (cmd === 'link') insertLinkPrompt();
+      else if (cmd === 'h2') execCmd('formatBlock', '<h2>');
+      else if (cmd === 'quote') execCmd('formatBlock', '<blockquote>');
+      floatBar.classList.remove('is-open');
+    });
+  }
+
+  function closeSlashMenu() { if (slashMenu) slashMenu.classList.remove('is-open'); }
+  wysiwyg.addEventListener('keyup', function (e) {
+    if (!slashMenu || isHtmlView) return;
+    if (e.key === 'Escape') { closeSlashMenu(); return; }
+    var sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return;
+    var node = sel.anchorNode;
+    var text = node && node.textContent ? node.textContent.slice(0, sel.anchorOffset) : '';
+    if (text === '/') {
+      var rect = sel.getRangeAt(0).getBoundingClientRect();
+      slashMenu.style.left = Math.max(12, Math.min(window.innerWidth - 256, rect.left)) + 'px';
+      slashMenu.style.top = Math.min(window.innerHeight - 240, rect.bottom + 6) + 'px';
+      slashMenu.classList.add('is-open');
+    } else {
+      closeSlashMenu();
+    }
+  });
+
+  if (slashMenu) {
+    slashMenu.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    slashMenu.addEventListener('click', function (e) {
+      var item = e.target.closest('[data-slash]');
+      if (!item) return;
+      var sel = window.getSelection();
+      if (sel && sel.rangeCount && sel.anchorNode && sel.anchorNode.textContent === '/') {
+        sel.anchorNode.textContent = '';
+      }
+      var tipo = item.getAttribute('data-slash');
+      closeSlashMenu();
+      if (tipo === 'p') execCmd('formatBlock', '<p>');
+      else if (tipo === 'h2') execCmd('formatBlock', '<h2>');
+      else if (tipo === 'h3') execCmd('formatBlock', '<h3>');
+      else if (tipo === 'ul') execCmd('insertUnorderedList');
+      else if (tipo === 'quote') execCmd('formatBlock', '<blockquote>');
+      else if (tipo === 'img') openMediaModalForBody();
+    });
+  }
+
+  /* ---- 5. Modal de Mídia ---- */
   var modalMidia = document.getElementById('modal-inserir-midia');
   window.openMediaModalForBody = function () {
     document.getElementById('modal-midia-contexto').value = 'body';
@@ -823,13 +1196,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
     document.getElementById('modal-midia-alt').value = '';
     document.getElementById('modal-midia-legenda').value = '';
     document.getElementById('modal-midia-credito').value = 'Redação O Farol';
-    
-    // Salva seleção atual do editor
     var sel = window.getSelection();
-    if (sel.getRangeAt && sel.rangeCount) {
-      savedRange = sel.getRangeAt(0);
-    }
-
+    if (sel.getRangeAt && sel.rangeCount) savedRange = sel.getRangeAt(0);
     if (modalMidia) modalMidia.classList.add('is-open');
   };
 
@@ -855,31 +1223,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
     var credito = document.getElementById('modal-midia-credito').value.trim();
     var contexto = document.getElementById('modal-midia-contexto').value;
 
-    if (!caminho) {
-      alert('Selecione uma imagem na lista acima.');
-      return;
-    }
-    if (!alt) {
-      alert('O texto alternativo (alt) é obrigatório para acessibilidade.');
-      return;
-    }
+    if (!caminho) { alert('Selecione uma imagem na lista acima.'); return; }
+    if (!alt) { alert('O texto alternativo (alt) é obrigatório para acessibilidade.'); return; }
 
     if (contexto === 'capa') {
       var campoCapa = document.getElementById('campo-capa');
-      if (campoCapa) {
-        campoCapa.value = caminho;
-        campoCapa.dispatchEvent(new Event('input', { bubbles: true }));
-      }
+      if (campoCapa) { campoCapa.value = caminho; campoCapa.dispatchEvent(new Event('input', { bubbles: true })); }
       modalMidia.classList.remove('is-open');
       return;
     }
 
-    // Inserção no corpo da matéria como <figure><img ...><figcaption>...</figcaption></figure>
-    if (!legenda) {
-      alert('A legenda da imagem é obrigatória para matérias editoriais.');
-      return;
-    }
-
+    if (!legenda) { alert('A legenda da imagem é obrigatória para matérias editoriais.'); return; }
     var imgUrl = (caminho.startsWith('http://') || caminho.startsWith('https://')) ? caminho : base + '/' + caminho.replace(/^\/+/, '');
     var figureHtml = '<figure class="editorial-body-figure"><img src="' + imgUrl + '" alt="' + alt.replace(/"/g, '&quot;') + '"><figcaption>' + legenda + (credito ? ' <span class="credito">(' + credito + ')</span>' : '') + '</figcaption></figure><p></p>';
 
@@ -896,42 +1250,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
     modalMidia.classList.remove('is-open');
   };
 
-  // 5. Controle de Modos de Exibição (edit, split, preview)
+  /* ---- 6. Modos de Exibição e Preview ao Vivo ---- */
   window.setEditorMode = function (mode) {
     currentMode = mode;
-    var layout = document.getElementById('editor-main-layout');
-    var paper = document.querySelector('.paper');
+    var edMain = document.querySelector('.ed-main');
     var prevPane = document.getElementById('painel-preview');
     var btnEdit = document.getElementById('btn-mode-edit');
     var btnSplit = document.getElementById('btn-mode-split');
     var btnPrev = document.getElementById('btn-mode-preview');
 
-    [btnEdit, btnSplit, btnPrev].forEach(function(b){ b?.classList.remove('is-active'); });
+    [btnEdit, btnSplit, btnPrev].forEach(function (b) { b?.classList.remove('is-active'); });
+    shell.classList.remove('is-split', 'is-preview-only');
 
     if (mode === 'split') {
       btnSplit?.classList.add('is-active');
-      if (paper) paper.style.display = 'block';
+      if (edMain) edMain.style.display = '';
       if (prevPane) prevPane.style.display = 'flex';
-      if (layout) layout.className = 'editor-layout editor-layout--split';
+      shell.classList.add('is-split');
       triggerPreviewUpdate(true);
     } else if (mode === 'preview') {
       btnPrev?.classList.add('is-active');
-      if (paper) paper.style.display = 'none';
+      if (edMain) edMain.style.display = 'none';
       if (prevPane) prevPane.style.display = 'flex';
-      if (layout) layout.className = 'editor-layout editor-layout--preview-only';
+      shell.classList.add('is-preview-only');
       triggerPreviewUpdate(true);
     } else {
       btnEdit?.classList.add('is-active');
-      if (paper) paper.style.display = 'block';
+      if (edMain) edMain.style.display = '';
       if (prevPane) prevPane.style.display = 'none';
-      if (layout) layout.className = 'editor-layout';
     }
   };
 
-  // 6. Seletor de Visão do Preview (Matéria, Card Capa, Card Editoria)
   window.setPreviewView = function (v) {
     currentView = v;
-    ['tab-view-materia', 'tab-view-card-home', 'tab-view-card-cat'].forEach(function(id){
+    ['tab-view-materia', 'tab-view-card-home', 'tab-view-card-cat'].forEach(function (id) {
       document.getElementById(id)?.classList.remove('is-active');
     });
     if (v === 'materia') document.getElementById('tab-view-materia')?.classList.add('is-active');
@@ -940,11 +1292,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
     triggerPreviewUpdate(true);
   };
 
-  // 7. Seletor de Dispositivo
   window.setPreviewDevice = function (d) {
     currentDevice = d;
     var wrap = document.getElementById('preview-viewport-wrap');
-    ['btn-dev-desktop', 'btn-dev-tablet', 'btn-dev-mobile'].forEach(function(id){
+    ['btn-dev-desktop', 'btn-dev-tablet', 'btn-dev-mobile'].forEach(function (id) {
       document.getElementById(id)?.classList.remove('is-active');
     });
     if (d === 'desktop') { document.getElementById('btn-dev-desktop')?.classList.add('is-active'); if (wrap) wrap.className = 'preview-viewport-wrap device--desktop'; }
@@ -952,15 +1303,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
     if (d === 'mobile') { document.getElementById('btn-dev-mobile')?.classList.add('is-active'); if (wrap) wrap.className = 'preview-viewport-wrap device--mobile'; }
   };
 
-  // 8. Atualização com Debounce de 600ms e Preservação da Rolagem
   function triggerPreviewUpdate(immediate) {
     if (currentMode === 'edit') return;
     clearTimeout(debounceTimer);
-    if (immediate) {
-      updateLivePreview();
-    } else {
-      debounceTimer = setTimeout(updateLivePreview, 600);
-    }
+    if (immediate) updateLivePreview();
+    else debounceTimer = setTimeout(updateLivePreview, 600);
     checkEditorialWarnings();
   }
 
@@ -968,95 +1315,357 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
     syncWysiwygToTextarea();
     var fd = new FormData(form);
     fd.set('view_mode', currentView);
-
-    // Salva scroll anterior do iframe se acessível
     var prevScroll = 0;
-    try {
-      if (iframe && iframe.contentWindow) {
-        prevScroll = iframe.contentWindow.scrollY || 0;
-      }
-    } catch(e) {}
+    try { if (iframe && iframe.contentWindow) prevScroll = iframe.contentWindow.scrollY || 0; } catch (e) {}
 
-    fetch(base + '/admin/preview.php', {
-      method: 'POST',
-      body: fd
-    })
-    .then(function(res){ return res.text(); })
-    .then(function(html){
-      if (iframe) {
-        iframe.srcdoc = html;
-        iframe.onload = function() {
-          try {
-            if (iframe.contentWindow && prevScroll > 0) {
-              iframe.contentWindow.scrollTo(0, prevScroll);
-            }
-          } catch(e) {}
-        };
-      }
-    })
-    .catch(function(err){ console.error('Erro no live preview:', err); });
+    fetch(base + '/admin/preview.php', { method: 'POST', body: fd })
+      .then(function (res) { return res.text(); })
+      .then(function (html) {
+        if (iframe) {
+          iframe.srcdoc = html;
+          iframe.onload = function () {
+            try { if (iframe.contentWindow && prevScroll > 0) iframe.contentWindow.scrollTo(0, prevScroll); } catch (e) {}
+          };
+        }
+      })
+      .catch(function (err) { console.error('Erro no live preview:', err); });
   }
 
-  // 9. Avisos de Pendências de Publicação
+  /* ---- 7. Checklist de Publicação ---- */
+  var CHECK_NOTAS_ABERTAS = <?= (int)$notas_abertas ?>;
+  var CHECK_BLOQUEIA = <?= farol_checklist_bloqueia() ? 'true' : 'false' ?>;
+  var CHECK_PODE_FORCAR = <?= can('checklist.ignorar') ? 'true' : 'false' ?>;
+  var checklistBloqueios = [];
+  var originalidadeMax = null;
+
+  function corpoAtual() {
+    return wysiwyg ? getCleanWysiwygHtml() : ((form.querySelector('[name="conteudo"]') || {}).value || '');
+  }
+
+  function analisarAcessibilidade(html) {
+    var d = document.createElement('div');
+    d.innerHTML = html || '';
+    var r = { semAlt: 0, titulosOk: true, linksRuins: 0, problemas: [] };
+    Array.prototype.forEach.call(d.querySelectorAll('img'), function (im) { if (!(im.getAttribute('alt') || '').trim()) r.semAlt++; });
+    if (r.semAlt) r.problemas.push(r.semAlt + ' imagem(ns) sem descrição (alt).');
+    var prev = 1;
+    Array.prototype.some.call(d.querySelectorAll('h1,h2,h3,h4,h5,h6'), function (h) {
+      var n = parseInt(h.tagName.substring(1), 10);
+      if (n === 1) { r.titulosOk = false; r.problemas.push('Há título nível 1 no corpo; use h2 ou h3.'); return true; }
+      if (n > prev + 1) { r.titulosOk = false; r.problemas.push('Salto na hierarquia de títulos (h' + prev + ' → h' + n + ').'); return true; }
+      prev = n; return false;
+    });
+    var vagos = ['clique aqui', 'aqui', 'saiba mais', 'leia mais', 'link', 'veja mais', 'acesse', 'clique'];
+    Array.prototype.forEach.call(d.querySelectorAll('a'), function (a) {
+      var t = (a.textContent || '').trim().toLowerCase();
+      var imgAlt = a.querySelector('img[alt]:not([alt=""])');
+      if ((t === '' && !imgAlt) || vagos.indexOf(t) !== -1) r.linksRuins++;
+    });
+    if (r.linksRuins) r.problemas.push(r.linksRuins + ' link(s) com texto vago ou vazio.');
+    return r;
+  }
+
+  function checklistPalavras(html) {
+    var t = (html || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').trim();
+    return t === '' ? 0 : t.split(/\s+/).length;
+  }
+
+  function avaliarChecklist() {
+    function val(n) { var el = form.querySelector('[name="' + n + '"]'); return el ? (el.value || '').trim() : ''; }
+    var titulo = val('titulo'), capa = val('imagem_capa'), meta = val('meta_description').length;
+    var corpo = corpoAtual();
+    var palavras = checklistPalavras(corpo);
+    var ac = analisarAcessibilidade(corpo);
+    var fontesSel = form.querySelectorAll('input[name="fontes_ids[]"]:checked').length;
+    var autores = form.querySelectorAll('input[name="autores_ids[]"]:checked').length;
+    var temCapa = capa !== '';
+    return [
+      ['obrigatorio', titulo.length >= 10, 'Título com pelo menos 10 caracteres'],
+      ['obrigatorio', palavras >= 50, 'Texto com pelo menos 50 palavras (' + palavras + ')'],
+      ['obrigatorio', parseInt(val('categoria_id') || '0', 10) > 0, 'Categoria definida'],
+      ['obrigatorio', autores >= 1, 'Pelo menos um autor discente'],
+      ['obrigatorio', val('professor_orientador') !== '', 'Professor orientador informado'],
+      ['obrigatorio', !temCapa || val('credito_foto') !== '', 'Crédito da foto de capa'],
+      ['obrigatorio', CHECK_NOTAS_ABERTAS === 0, 'Notas editoriais resolvidas' + (CHECK_NOTAS_ABERTAS ? ' (' + CHECK_NOTAS_ABERTAS + ' em aberto)' : '')],
+      ['recomendado', temCapa, 'Imagem de capa'],
+      ['recomendado', !temCapa || val('legenda_capa') !== '', 'Legenda da capa'],
+      ['recomendado', val('subtitulo') !== '', 'Subtítulo (linha fina)'],
+      ['recomendado', titulo.length <= 110, 'Título com até 110 caracteres'],
+      ['recomendado', meta >= 50 && meta <= 180, 'Meta description (50–180 carac.)'],
+      ['recomendado', val('meta_keywords') !== '', 'Palavras-chave'],
+      ['recomendado', fontesSel >= 1, 'Pelo menos uma fonte consultada'],
+      ['recomendado', originalidadeMax == null ? null : originalidadeMax < 30, 'Texto original'],
+      ['recomendado', ac.semAlt === 0, 'Imagens com texto alt'],
+      ['recomendado', ac.titulosOk, 'Hierarquia de intertítulos'],
+      ['recomendado', ac.linksRuins === 0, 'Links descritivos']
+    ];
+  }
+
   function checkEditorialWarnings() {
-    var tit = (form.querySelector('[name=titulo]')?.value || '').trim();
-    var sub = (form.querySelector('[name=subtitulo]')?.value || '').trim();
-    var capa = (form.querySelector('[name=imagem_capa]')?.value || '').trim();
-    var aut = (form.querySelector('[name=autor_id]')?.value || '');
-
+    var itens = avaliarChecklist();
+    var listaObrig = document.getElementById('checklist-lista-obrig');
+    var listaRec = document.getElementById('checklist-lista-rec');
+    var recCount = document.getElementById('checklist-rec-count');
+    var resumo = document.getElementById('checklist-resumo');
     var box = document.getElementById('box-avisos-pendencias');
-    var lista = document.getElementById('pendencias-lista');
-    if (!box || !lista) return;
+    var pend = document.getElementById('pendencias-lista');
+    var ok = 0, htmlObrig = '', htmlRec = '', recPend = 0;
+    checklistBloqueios = [];
 
-    var warnings = [];
-    if (!capa) warnings.push('Sem imagem de capa');
-    if (!sub) warnings.push('Sem subtítulo');
-    if (sub.length > 220) warnings.push('Subtítulo longo demais (' + sub.length + ' / 220 carac.)');
-    if (tit.length > 110) warnings.push('Título longo demais (' + tit.length + ' / 110 carac.)');
-    if (!aut || aut === '0') warnings.push('Sem autor discente');
+    itens.forEach(function (i) {
+      if (i[1] === true) ok++;
+      if (i[0] === 'obrigatorio') {
+        if (!i[1]) checklistBloqueios.push(i[2]);
+        var cor = i[1] ? 'var(--ok)' : 'var(--bad)';
+        htmlObrig += '<li style="display:flex;gap:6px;color:' + (i[1] ? 'var(--ink-2)' : cor) + '"><span style="font-weight:700;color:' + cor + '">' + (i[1] ? '✓' : '✕') + '</span><span>' + escQ(i[2]) + '</span></li>';
+      } else {
+        if (i[1] === false) recPend++;
+        var corR = i[1] === null ? 'var(--muted)' : (i[1] ? 'var(--ok)' : 'var(--warn)');
+        var mR = i[1] === null ? '–' : (i[1] ? '✓' : '!');
+        htmlRec += '<li style="display:flex;gap:6px;color:' + corR + '"><span style="font-weight:700">' + mR + '</span><span>' + escQ(i[2]) + '</span></li>';
+      }
+    });
 
-    if (warnings.length > 0) {
-      box.style.display = 'flex';
-      lista.innerHTML = warnings.map(function(w){ return '<span class="warning-badge-pill">⚠️ ' + w + '</span>'; }).join('');
-    } else {
-      box.style.display = 'none';
-      lista.innerHTML = '';
+    if (listaObrig) listaObrig.innerHTML = htmlObrig;
+    if (listaRec) listaRec.innerHTML = htmlRec;
+    if (recCount) recCount.textContent = recPend + ' pendente(s)';
+    if (resumo) {
+      resumo.textContent = ok + '/' + itens.length;
+      resumo.className = 'badge ' + (checklistBloqueios.length ? 'badge--bad' : 'badge--ok');
+    }
+    if (box && pend) {
+      if (checklistBloqueios.length) {
+        box.style.display = 'flex';
+        pend.innerHTML = checklistBloqueios.map(function (w) { return '<span class="warning-badge-pill">' + escQ(w) + '</span>'; }).join('');
+      } else {
+        box.style.display = 'none';
+        pend.innerHTML = '';
+      }
     }
   }
 
-  // Ouvintes de digitação para disparar preview
-  ['input', 'change'].forEach(function(evt){
-    form.addEventListener(evt, function(e){
-      triggerPreviewUpdate(false);
+  /* ---- 8. Qualidade no texto (sublinhado inline + 1-clique) ---- */
+  var CSRF_Q = <?= json_encode(csrf_token()) ?>;
+  var URL_REV = <?= json_encode(BASE_URL . '/admin/api-revisao.php') ?>;
+  var URL_ORIG = <?= json_encode(BASE_URL . '/admin/api-originalidade.php') ?>;
+  var URL_CORR = <?= json_encode(BASE_URL . '/admin/api-correcoes.php') ?>;
+  var NOTICIA_ID = <?= (int)$id ?>;
+  var currentIssues = [];
+  var issuePopover = document.getElementById('ed-issue-popover');
+  var activeIssueMark = null;
+
+  function escQ(t) { var d = document.createElement('div'); d.textContent = (t === null || t === undefined) ? '' : String(t); return d.innerHTML; }
+  function postApi(url, dados) {
+    var b = new URLSearchParams(); b.set('csrf_token', CSRF_Q);
+    Object.keys(dados).forEach(function (k) { b.set(k, dados[k]); });
+    return fetch(url, { method: 'POST', body: b, credentials: 'same-origin' }).then(function (r) { return r.json(); });
+  }
+  function qualMsg(html) { document.getElementById('qual-resultado').innerHTML = html; }
+
+  function clearInlineIssues() {
+    if (!wysiwyg) return;
+    wysiwyg.querySelectorAll('.ed-issue-mark').forEach(function (m) {
+      m.replaceWith(document.createTextNode(m.textContent));
     });
+  }
+
+  function highlightIssuesInEditor(problemas) {
+    clearInlineIssues();
+    if (!wysiwyg || !problemas || !problemas.length) return;
+    currentIssues = problemas;
+    problemas.forEach(function (p, idx) {
+      if (!p.trecho || p.trecho.length < 3) return;
+      var walker = document.createTreeWalker(wysiwyg, NodeFilter.SHOW_TEXT, null);
+      var node;
+      while ((node = walker.nextNode())) {
+        if (node.parentElement && node.parentElement.classList.contains('ed-issue-mark')) continue;
+        var pos = node.nodeValue.indexOf(p.trecho);
+        if (pos !== -1) {
+          var range = document.createRange();
+          range.setStart(node, pos);
+          range.setEnd(node, pos + p.trecho.length);
+          var span = document.createElement('span');
+          span.className = 'ed-issue-mark';
+          span.setAttribute('data-issue-idx', String(idx));
+          range.surroundContents(span);
+          break;
+        }
+      }
+    });
+  }
+
+  if (wysiwyg && issuePopover) {
+    wysiwyg.addEventListener('click', function (e) {
+      var mark = e.target.closest('.ed-issue-mark');
+      if (!mark) { issuePopover.classList.remove('is-open'); return; }
+      var idx = parseInt(mark.getAttribute('data-issue-idx'), 10);
+      var p = currentIssues[idx];
+      if (!p) return;
+      activeIssueMark = mark;
+      document.getElementById('ed-issue-type').textContent = p.tipo || 'Revisão';
+      document.getElementById('ed-issue-motivo').textContent = p.motivo || '';
+      document.getElementById('ed-issue-sugestao').textContent = p.sugestao ? ('Sugestão: ' + p.sugestao) : '';
+      var applyBtn = document.getElementById('ed-issue-apply');
+      applyBtn.style.display = p.sugestao ? 'inline-flex' : 'none';
+      var rect = mark.getBoundingClientRect();
+      issuePopover.style.left = Math.max(12, Math.min(window.innerWidth - 306, rect.left)) + 'px';
+      issuePopover.style.top = Math.min(window.innerHeight - 180, rect.bottom + 6) + 'px';
+      issuePopover.classList.add('is-open');
+    });
+
+    document.getElementById('ed-issue-close')?.addEventListener('click', function () {
+      issuePopover.classList.remove('is-open');
+    });
+
+    document.getElementById('ed-issue-apply')?.addEventListener('click', function () {
+      if (!activeIssueMark) return;
+      var idx = parseInt(activeIssueMark.getAttribute('data-issue-idx'), 10);
+      var p = currentIssues[idx];
+      if (p && p.sugestao) {
+        activeIssueMark.replaceWith(document.createTextNode(p.sugestao));
+        syncWysiwygToTextarea();
+        updateWordCount();
+      }
+      issuePopover.classList.remove('is-open');
+    });
+  }
+
+  function renderProblemas(res) {
+    var h = '';
+    if (res.resumo) h += '<div style="padding:8px;border-radius:6px;background:var(--surface-2)">' + escQ(res.resumo) + '</div>';
+    if (!res.problemas || !res.problemas.length) {
+      h += '<div style="color:var(--ok)">Nenhum ponto de atenção encontrado.</div>';
+    } else {
+      highlightIssuesInEditor(res.problemas);
+      h += '<ul style="margin:0;padding:0;list-style:none;display:grid;gap:6px">' + res.problemas.map(function (p) {
+        return '<li style="border:1px solid var(--line);border-radius:6px;padding:8px"><span class="badge">' + escQ(p.tipo) + '</span> <code style="background:var(--accent-50);padding:0 3px">' + escQ(p.trecho) + '</code>' +
+          (p.sugestao ? '<div>→ <strong>' + escQ(p.sugestao) + '</strong></div>' : '') + (p.motivo ? '<div class="muted">' + escQ(p.motivo) + '</div>' : '') + '</li>';
+      }).join('') + '</ul>';
+    }
+    qualMsg(h);
+  }
+
+  function revisar(modo, btn) {
+    var rot = btn.textContent; btn.disabled = true; btn.textContent = 'Analisando…';
+    qualMsg('<div class="muted">Analisando o texto…</div>');
+    postApi(URL_REV, { modo: modo, conteudo: corpoAtual() }).then(function (res) {
+      btn.disabled = false; btn.textContent = rot;
+      if (!res.ok) { qualMsg('<div style="color:var(--bad)">' + escQ(res.erro || 'Não foi possível revisar.') + '</div>'); return; }
+      renderProblemas(res);
+    }).catch(function () { btn.disabled = false; btn.textContent = rot; qualMsg('<div style="color:var(--bad)">Falha de conexão.</div>'); });
+  }
+
+  var bR = document.getElementById('btn-rev-regras'), bI = document.getElementById('btn-rev-ia'), bO = document.getElementById('btn-originalidade');
+  if (bR) bR.addEventListener('click', function () { revisar('regras', bR); });
+  if (bI) bI.addEventListener('click', function () { revisar('ia', bI); });
+  if (bO) {
+    bO.addEventListener('click', function () {
+      var rot = bO.textContent; bO.disabled = true; bO.textContent = 'Comparando…';
+      postApi(URL_ORIG, { id: NOTICIA_ID, conteudo: corpoAtual() }).then(function (res) {
+        bO.disabled = false; bO.textContent = rot;
+        if (!res.ok) { qualMsg('<div style="color:var(--bad)">' + escQ(res.erro || 'Não foi possível verificar.') + '</div>'); return; }
+        if (res.curto) { qualMsg('<div class="muted">Texto curto demais para comparar.</div>'); return; }
+        originalidadeMax = res.max; checkEditorialWarnings();
+        if (!res.matches.length) { qualMsg('<div style="color:var(--ok)">Nenhum trecho relevante repetido.</div>'); return; }
+        qualMsg('<ul style="margin:0;padding-left:16px;display:grid;gap:4px">' +
+          res.matches.map(function (m) { return '<li><a href="' + escQ(m.url) + '" target="_blank" rel="noopener" class="link">' + escQ(m.titulo) + '</a> — <strong>' + m.pct + '%</strong></li>'; }).join('') + '</ul>');
+      }).catch(function () { bO.disabled = false; bO.textContent = rot; qualMsg('<div style="color:var(--bad)">Falha de conexão.</div>'); });
+    });
+  }
+
+  function atualizarA11y() {
+    var l = document.getElementById('a11y-lista'); if (!l) return;
+    var r = analisarAcessibilidade(corpoAtual());
+    l.innerHTML = r.problemas.length ? r.problemas.map(function (p) { return '<li style="color:var(--warn)">' + escQ(p) + '</li>'; }).join('') : '<li style="color:var(--ok);list-style:none;margin-left:-16px">Nenhum problema encontrado.</li>';
+  }
+  if (wysiwyg) { var tA = null; wysiwyg.addEventListener('input', function () { clearTimeout(tA); tA = setTimeout(function () { atualizarA11y(); checkEditorialWarnings(); }, 700); }); }
+  atualizarA11y();
+
+  /* ---- 9. Fontes, Correções, Capa, Slug, SEO e Notas ---- */
+  var fBusca = document.getElementById('fontes-busca');
+  function atualizarFontes() {
+    var n = document.querySelectorAll('input[name="fontes_ids[]"]:checked').length;
+    var c = document.getElementById('fontes-contador'); if (c) { c.textContent = n; c.className = 'badge ' + (n ? 'badge--ok' : ''); }
+    checkEditorialWarnings();
+  }
+  if (fBusca) {
+    fBusca.addEventListener('input', function () {
+      var q = fBusca.value.trim().toLowerCase();
+      document.querySelectorAll('.fonte-item').forEach(function (el) { el.style.display = (!q || el.getAttribute('data-busca').indexOf(q) !== -1) ? '' : 'none'; });
+    });
+  }
+  document.querySelectorAll('input[name="fontes_ids[]"]').forEach(function (c) { c.addEventListener('change', atualizarFontes); });
+  atualizarFontes();
+
+  var corrLista = document.getElementById('corr-lista');
+  var CORR_INICIAL = <?= json_encode(array_map(static fn($c) => ['id' => (int)$c['id'], 'tipo' => $c['tipo'], 'texto' => $c['texto'], 'data' => ui_date_simple((string)$c['criado_em']), 'autor' => $c['autor'] ?: 'Redação'], $correcoes_lista), JSON_UNESCAPED_UNICODE) ?>;
+  function renderCorr(itens) {
+    if (!corrLista) return;
+    corrLista.innerHTML = itens.length ? itens.map(function (c) {
+      return '<li style="border-left:3px solid ' + (c.tipo === 'correcao' ? 'var(--bad)' : 'var(--info)') + ';padding:6px 8px;background:var(--surface-2)"><strong>' + (c.tipo === 'correcao' ? 'Correção' : 'Atualização') + '</strong> · ' + escQ(c.data) + '<div>' + escQ(c.texto) + '</div>' +
+        '<button type="button" class="btn btn--sm btn--ghost" data-corr-del="' + c.id + '">Remover</button></li>';
+    }).join('') : '<li class="muted">Nenhum registro público.</li>';
+  }
+  if (corrLista) {
+    renderCorr(CORR_INICIAL);
+    document.getElementById('btn-corr-add')?.addEventListener('click', function () {
+      var t = document.getElementById('corr-texto');
+      postApi(URL_CORR, { acao: 'adicionar', noticia_id: NOTICIA_ID, tipo: document.getElementById('corr-tipo').value, texto: t.value }).then(function (res) {
+        if (!res.ok) { alert(res.erro || 'Não foi possível publicar.'); return; }
+        t.value = ''; renderCorr(res.itens);
+        if (window.farolToast) window.farolToast('Registro publicado na matéria.');
+      });
+    });
+    corrLista.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-corr-del]'); if (!b || !confirm('Remover este registro público?')) return;
+      postApi(URL_CORR, { acao: 'remover', noticia_id: NOTICIA_ID, id: b.getAttribute('data-corr-del') }).then(function (res) { if (res.ok) renderCorr(res.itens); else alert(res.erro || 'Falha ao remover.'); });
+    });
+  }
+
+  form.addEventListener('submit', function (ev) {
+    var sub = ev.submitter ? ev.submitter.value : '';
+    if (['publicar', 'aprovado', 'agendado'].indexOf(sub) === -1) return;
+    checkEditorialWarnings();
+    if (!CHECK_BLOQUEIA || checklistBloqueios.length === 0) return;
+    if (CHECK_PODE_FORCAR) {
+      if (confirm('Há pendências obrigatórias:\n\n- ' + checklistBloqueios.join('\n- ') + '\n\nDeseja continuar mesmo assim?')) {
+        document.getElementById('forcar-checklist').value = '1';
+      } else { ev.preventDefault(); }
+    }
   });
 
-  // Executa contagem e checagem inicial de avisos
+  ['input', 'change'].forEach(function (evt) {
+    form.addEventListener(evt, function () { triggerPreviewUpdate(false); });
+  });
+
   updateWordCount();
   checkEditorialWarnings();
 
-  // Categoria -> chapéu da folha
   var cat = document.getElementById('campo-categoria');
   var eyebrow = document.getElementById('eyebrow-categoria');
   if (cat && eyebrow) {
-    cat.addEventListener('change', function () {
-      eyebrow.textContent = cat.options[cat.selectedIndex] ? cat.options[cat.selectedIndex].text.toUpperCase() : '';
-    });
-    if (!eyebrow.textContent.trim() && cat.options[cat.selectedIndex]) { eyebrow.textContent = cat.options[cat.selectedIndex].text.toUpperCase(); }
+    cat.addEventListener('change', function () { eyebrow.textContent = cat.options[cat.selectedIndex] ? cat.options[cat.selectedIndex].text.toUpperCase() : ''; });
+    if (!eyebrow.textContent.trim() && cat.options[cat.selectedIndex]) eyebrow.textContent = cat.options[cat.selectedIndex].text.toUpperCase();
   }
 
-  // Autor / tempo de leitura -> assinatura
-  var aut = document.getElementById('campo-autor');
   function initials(n) { var p = n.trim().split(/\s+/); return ((p[0] || '?')[0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase(); }
-  if (aut) {
-    aut.addEventListener('change', function () {
-      var o = aut.options[aut.selectedIndex]; var n = o ? (o.getAttribute('data-nome') || '') : '';
-      document.getElementById('byline-nome').textContent = n || 'autor não definido';
-      document.getElementById('byline-avatar').textContent = n ? initials(n) : '·';
+  var authorCheckboxes = document.querySelectorAll('.author-checkbox-item');
+  function updateAuthorBylineFromCheckboxes() {
+    var checkedNames = [];
+    authorCheckboxes.forEach(function (cb) {
+      if (cb.checked) {
+        var nm = cb.getAttribute('data-nome');
+        if (nm) checkedNames.push(nm);
+      }
     });
+    var bylineNome = document.getElementById('byline-nome');
+    var bylineAvatar = document.getElementById('byline-avatar');
+    if (bylineNome) bylineNome.textContent = checkedNames.length > 0 ? checkedNames.join(', ') : 'autor não definido';
+    if (bylineAvatar) bylineAvatar.textContent = checkedNames.length > 0 ? initials(checkedNames[0]) : '·';
   }
+  authorCheckboxes.forEach(function (cb) { cb.addEventListener('change', updateAuthorBylineFromCheckboxes); });
+  if (Array.from(authorCheckboxes).some(function (cb) { return cb.checked; })) updateAuthorBylineFromCheckboxes();
 
-  // Capa -> pré-visualização
   var capa = document.getElementById('campo-capa'), img = document.getElementById('preview-capa'), vazio = document.getElementById('capa-vazia');
   function setCapa() {
     var v = capa.value.trim();
@@ -1066,7 +1675,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
   }
   if (capa) { capa.addEventListener('input', setCapa); img.addEventListener('error', function () { img.hidden = true; vazio.hidden = false; }); }
 
-  // Slug -> pré-visualização da URL e verificação de duplicidade / aviso
   var slug = document.getElementById('campo-slug');
   var slugOriginal = '<?= addslashes((string)$noticia['slug']) ?>';
   var noticiaStatus = '<?= addslashes((string)$noticia['status']) ?>';
@@ -1077,66 +1685,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
 
   function checkSlugAvailability(val) {
     if (!slugFeedback) return;
-    if (!val) {
-      slugFeedback.innerHTML = '';
-      return;
-    }
+    if (!val) { slugFeedback.innerHTML = ''; return; }
     fetch(base + '/admin/api-check-slug.php?slug=' + encodeURIComponent(val) + '&id=' + noticiaId)
-      .then(function(res){ return res.json(); })
-      .then(function(data){
-        if (data.disponivel) {
-          slugFeedback.innerHTML = '<span style="color:#059669;font-weight:600">✓ Slug disponível</span>';
-        } else {
-          slugFeedback.innerHTML = '<span style="color:#dc2626;font-weight:600">✕ Slug já está em uso por "' + (data.titulo || 'outra matéria') + '"</span>';
-        }
-      })
-      .catch(function(){});
+      .then(function (res) { return res.json(); })
+      .then(function (data) {
+        slugFeedback.innerHTML = data.disponivel
+          ? '<span style="color:var(--ok);font-weight:600">Slug disponível</span>'
+          : '<span style="color:var(--bad);font-weight:600">Em uso por "' + escQ(data.titulo || 'outra matéria') + '"</span>';
+      }).catch(function () {});
   }
 
   if (slug) {
     slug.addEventListener('input', function () {
       var val = slug.value.trim();
-      document.getElementById('slug-preview').textContent = val;
-      var seoSlug = document.getElementById('seo-preview-slug');
-      if (seoSlug) seoSlug.textContent = val;
-
-      if (slugChangeWarning && noticiaId > 0 && noticiaStatus === 'publicado') {
-        slugChangeWarning.style.display = (val !== slugOriginal) ? 'block' : 'none';
-      }
-
+      var sp = document.getElementById('slug-preview'); if (sp) sp.textContent = val;
+      var seoSlug = document.getElementById('seo-preview-slug'); if (seoSlug) seoSlug.textContent = val;
+      if (slugChangeWarning && noticiaId > 0 && noticiaStatus === 'publicado') slugChangeWarning.style.display = (val !== slugOriginal) ? 'block' : 'none';
       clearTimeout(slugTimer);
-      slugTimer = setTimeout(function(){ checkSlugAvailability(val); }, 400);
+      slugTimer = setTimeout(function () { checkSlugAvailability(val); }, 400);
     });
   }
 
-  // Posição na Homepage -> verificação de conflito / substituição
-  window.checkHomepagePositionConflict = function() {
+  window.checkHomepagePositionConflict = function () {
     var posSelect = document.getElementById('campo-posicao-home');
     var boxConflito = document.getElementById('box-conflito-posicao');
     var elTitulo = document.getElementById('titulo-materia-substituida');
     if (!posSelect || !boxConflito) return;
-
     var pos = posSelect.value;
-    if (pos === 'nenhuma') {
-      boxConflito.style.display = 'none';
-      return;
-    }
-
+    if (pos === 'nenhuma') { boxConflito.style.display = 'none'; return; }
     fetch(base + '/admin/api-check-position.php?posicao=' + encodeURIComponent(pos) + '&id=' + noticiaId)
-      .then(function(res){ return res.json(); })
-      .then(function(data){
-        if (data.ocupada) {
-          boxConflito.style.display = 'block';
-          if (elTitulo) elTitulo.textContent = '"' + data.titulo + '"';
-        } else {
-          boxConflito.style.display = 'none';
-        }
-      })
-      .catch(function(){});
+      .then(function (res) { return res.json(); })
+      .then(function (data) {
+        if (data.ocupada) { boxConflito.style.display = 'block'; if (elTitulo) elTitulo.textContent = '"' + data.titulo + '"'; }
+        else { boxConflito.style.display = 'none'; }
+      }).catch(function () {});
   };
   checkHomepagePositionConflict();
 
-  // SEO & Redes Sociais -> Contadores e Snippet Google em Tempo Real
   var metaDesc = document.getElementById('campo-meta-desc');
   var countMeta = document.getElementById('char-count-meta');
   var seoTitle = document.getElementById('seo-preview-title');
@@ -1147,237 +1732,196 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
   function updateSeoSnippet() {
     var tit = (campoTitulo ? campoTitulo.value.trim() : '') || 'Título da reportagem';
     var desc = (metaDesc ? metaDesc.value.trim() : '') || (campoSubtitulo ? campoSubtitulo.value.trim() : '') || 'Leia a cobertura completa no jornal escolar O Farol.';
-    
     if (seoTitle) seoTitle.textContent = tit + ' — O FAROL';
     if (seoDesc) seoDesc.textContent = desc;
-
     if (countMeta && metaDesc) {
       var len = metaDesc.value.length;
       countMeta.textContent = len;
-      countMeta.style.color = len > 155 ? '#dc2626' : 'inherit';
+      countMeta.style.color = len > 155 ? 'var(--bad)' : 'inherit';
     }
   }
-
-  if (metaDesc) { metaDesc.addEventListener('input', updateSeoSnippet); }
+  if (metaDesc) metaDesc.addEventListener('input', updateSeoSnippet);
   if (campoTitulo) {
-    campoTitulo.addEventListener('input', function(){
+    campoTitulo.addEventListener('input', function () {
       updateSeoSnippet();
-      // Sugere slug se campo slug estiver vazio
       if (slug && !slug.value.trim()) {
-        var autoSlug = campoTitulo.value.toLowerCase()
-          .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-+|-+$/g, '');
+        var autoSlug = campoTitulo.value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
         slug.value = autoSlug;
-        document.getElementById('slug-preview').textContent = autoSlug;
-        var seoSlug = document.getElementById('seo-preview-slug');
-        if (seoSlug) seoSlug.textContent = autoSlug;
+        var sp = document.getElementById('slug-preview'); if (sp) sp.textContent = autoSlug;
+        var seoSlug = document.getElementById('seo-preview-slug'); if (seoSlug) seoSlug.textContent = autoSlug;
         checkSlugAvailability(autoSlug);
       }
     });
   }
-  if (campoSubtitulo) { campoSubtitulo.addEventListener('input', updateSeoSnippet); }
+  if (campoSubtitulo) campoSubtitulo.addEventListener('input', updateSeoSnippet);
   updateSeoSnippet();
 
-  // Multi-seleção de autores discentes -> sincroniza Byline do editor
-  var authorCheckboxes = document.querySelectorAll('.author-checkbox-item');
-  function updateAuthorBylineFromCheckboxes() {
-    var checkedNames = [];
-    authorCheckboxes.forEach(function(cb){
-      if (cb.checked) {
-        var label = cb.closest('label');
-        if (label) checkedNames.push(label.textContent.trim());
-      }
-    });
-    var bylineNome = document.getElementById('byline-nome');
-    var bylineAvatar = document.getElementById('byline-avatar');
-    if (bylineNome) {
-      bylineNome.textContent = checkedNames.length > 0 ? checkedNames.join(', ') : 'autor não definido';
-    }
-    if (bylineAvatar) {
-      bylineAvatar.textContent = checkedNames.length > 0 ? initials(checkedNames[0]) : '·';
-    }
-  }
-  authorCheckboxes.forEach(function(cb){
-    cb.addEventListener('change', updateAuthorBylineFromCheckboxes);
-  });
-  if (authorCheckboxes.length > 0) {
-    var hasChecked = Array.from(authorCheckboxes).some(function(cb){ return cb.checked; });
-    if (hasChecked) updateAuthorBylineFromCheckboxes();
-  }
-
-  // Toggle de campo de agendamento de data/hora
-  window.toggleAgendamentoField = function() {
+  window.toggleAgendamentoField = function () {
     var st = document.getElementById('campo-status');
     var wrap = document.getElementById('wrap-agendamento');
-    if (st && wrap) {
-      wrap.style.display = (st.value === 'agendado') ? 'block' : 'none';
-    }
+    if (st && wrap) wrap.style.display = (st.value === 'agendado') ? 'block' : 'none';
   };
 
-  // Diálogo e Notas Editoriais (Orientador-Redator)
-  window.carregarNotasEditoriais = function() {
+  window.carregarNotasEditoriais = function () {
     if (noticiaId <= 0) return;
     fetch(base + '/admin/api-notes.php?noticia_id=' + noticiaId)
-      .then(function(r){ return r.json(); })
-      .then(function(res){
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
         var container = document.getElementById('lista-notas-editoriais');
         var badge = document.getElementById('notas-count-badge');
         if (!container || !res.sucesso) return;
         var notas = res.notas || [];
-        if (badge) {
-          badge.textContent = notas.length;
-          badge.style.display = notas.length > 0 ? 'inline-block' : 'none';
-        }
-        if (notas.length === 0) {
-          container.innerHTML = '<span class="muted text-sm">Nenhuma nota ou orientação registrada ainda.</span>';
-          return;
-        }
-        container.innerHTML = notas.map(function(n){
-          var isResolvido = parseInt(n.status_resolvido, 10) === 1;
-          return '<div style="padding:8px;border-radius:4px;background:' + (isResolvido ? '#f3f4f6' : '#eff6ff') + ';border:1px solid ' + (isResolvido ? '#e5e7eb' : '#bfdbfe') + ';font-size:12px">' +
-                 '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">' +
-                 '<strong>' + (n.autor_nome || 'Orientação') + '</strong>' +
-                 '<button type="button" class="btn btn--sm" style="padding:1px 6px;font-size:10px" onclick="toggleNota(' + n.id + ')">' + (isResolvido ? '✓ Resolvido' : 'Marcar resolvido') + '</button>' +
-                 '</div>' +
-                 '<div style="' + (isResolvido ? 'text-decoration:line-through;color:#6b7280' : 'color:#1e3a8a') + '">' + n.texto + '</div>' +
-                 '</div>';
+        if (badge) { badge.textContent = notas.length; badge.style.display = notas.length > 0 ? 'inline-block' : 'none'; }
+        if (notas.length === 0) { container.innerHTML = '<span class="muted text-sm">Nenhuma nota registrada.</span>'; return; }
+        container.innerHTML = notas.map(function (n) {
+          var isRes = parseInt(n.status_resolvido, 10) === 1;
+          return '<div style="padding:8px;border-radius:6px;background:' + (isRes ? 'var(--surface-2)' : 'var(--info-bg)') + ';border:1px solid var(--line);font-size:12px">' +
+            '<div class="row row--between" style="margin-bottom:4px"><strong>' + escQ(n.autor_nome || 'Orientação') + '</strong>' +
+            '<button type="button" class="btn btn--sm" style="height:22px;padding:0 6px;font-size:10.5px" onclick="toggleNota(' + n.id + ')">' + (isRes ? 'Resolvido' : 'Resolver') + '</button></div>' +
+            '<div style="' + (isRes ? 'text-decoration:line-through;color:var(--muted)' : 'color:var(--ink)') + '">' + escQ(n.texto) + '</div></div>';
         }).join('');
-      })
-      .catch(function(){});
+      }).catch(function () {});
   };
 
-  window.adicionarNotaEditorial = function() {
+  window.adicionarNotaEditorial = function () {
     var txtEl = document.getElementById('novo-texto-nota');
     var txt = (txtEl ? txtEl.value.trim() : '');
     if (!txt || noticiaId <= 0) return;
     var fd = new FormData();
-    fd.append('noticia_id', noticiaId);
-    fd.append('action', 'add');
-    fd.append('texto', txt);
-    fd.append('csrf_token', csrf);
-    fetch(base + '/admin/api-notes.php', { method: 'POST', body: fd })
-      .then(function(r){ return r.json(); })
-      .then(function(res){
-        if (res.sucesso) {
-          txtEl.value = '';
-          carregarNotasEditoriais();
-        }
-      });
+    fd.append('noticia_id', noticiaId); fd.append('action', 'add'); fd.append('texto', txt); fd.append('csrf_token', csrf);
+    fetch(base + '/admin/api-notes.php', { method: 'POST', body: fd }).then(function (r) { return r.json(); }).then(function (res) {
+      if (res.sucesso) { txtEl.value = ''; carregarNotasEditoriais(); }
+    });
   };
 
-  window.toggleNota = function(notaId) {
+  window.toggleNota = function (notaId) {
     var fd = new FormData();
-    fd.append('noticia_id', noticiaId);
-    fd.append('action', 'toggle');
-    fd.append('nota_id', notaId);
-    fd.append('csrf_token', csrf);
-    fetch(base + '/admin/api-notes.php', { method: 'POST', body: fd })
-      .then(function(r){ return r.json(); })
-      .then(function(){ carregarNotasEditoriais(); });
+    fd.append('noticia_id', noticiaId); fd.append('action', 'toggle'); fd.append('nota_id', notaId); fd.append('csrf_token', csrf);
+    fetch(base + '/admin/api-notes.php', { method: 'POST', body: fd }).then(function (r) { return r.json(); }).then(function () { carregarNotasEditoriais(); });
   };
   carregarNotasEditoriais();
 
-  // Autosave a cada 30 segundos e Heartbeat de Edição Simultânea
-  var autoSaveTimer = null;
-  var heartbeatTimer = null;
+  /* ---- 10. Autosave & Heartbeat ---- */
   var autosaveLabel = document.getElementById('autosave-label');
-  var autosaveDot = document.querySelector('.autosave-dot');
+  var autosaveDot = document.querySelector('.ed-autosave__dot');
 
   function triggerAutosave() {
     if (currentMode === 'preview') return;
     syncWysiwygToTextarea();
     var tit = (campoTitulo ? campoTitulo.value.trim() : '');
-    if (!tit) return; // não salva sem título
-
-    if (autosaveLabel) autosaveLabel.textContent = 'Salvando...';
-    if (autosaveDot) autosaveDot.style.background = '#f59e0b';
+    if (!tit) return;
+    if (autosaveLabel) autosaveLabel.textContent = 'Salvando…';
+    if (autosaveDot) autosaveDot.style.background = '#d97706';
 
     var fd = new FormData(form);
-    fd.append('action', 'autosave');
-    fd.append('id', noticiaId);
-
-    fetch(base + '/admin/api-autosave.php', {
-      method: 'POST',
-      body: fd
-    })
-    .then(function(r){ return r.json(); })
-    .then(function(res){
-      if (res.sucesso) {
-        if (autosaveLabel) autosaveLabel.textContent = 'Salvo às ' + res.salvo_em;
-        if (autosaveDot) autosaveDot.style.background = '#10b981';
-        if (noticiaId === 0 && res.id) {
-          noticiaId = res.id;
-          form.querySelector('[name=id]').value = res.id;
+    fd.append('action', 'autosave'); fd.append('id', noticiaId);
+    fetch(base + '/admin/api-autosave.php', { method: 'POST', body: fd })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        if (res.sucesso) {
+          if (autosaveLabel) autosaveLabel.textContent = 'Salvo às ' + res.salvo_em;
+          if (autosaveDot) autosaveDot.style.background = '#16a34a';
+          if (noticiaId === 0 && res.id) { noticiaId = res.id; form.querySelector('[name=id]').value = res.id; }
+        } else if (res.conflito) {
+          if (autosaveLabel) autosaveLabel.textContent = 'Conflito de edição';
+          if (autosaveDot) autosaveDot.style.background = '#dc2626';
+          alert('Atenção: ' + res.erro);
         }
-      } else if (res.conflito) {
-        if (autosaveLabel) autosaveLabel.textContent = 'Conflito de edição!';
-        if (autosaveDot) autosaveDot.style.background = '#ef4444';
-        alert('Atenção: ' + res.erro);
-      }
-    })
-    .catch(function(){
-      if (autosaveLabel) autosaveLabel.textContent = 'Erro ao salvar';
-      if (autosaveDot) autosaveDot.style.background = '#ef4444';
-    });
+      })
+      .catch(function () {
+        if (autosaveLabel) autosaveLabel.textContent = 'Erro ao salvar';
+        if (autosaveDot) autosaveDot.style.background = '#dc2626';
+      });
   }
 
   function runHeartbeat() {
     if (noticiaId <= 0) return;
     var fd = new FormData();
-    fd.append('action', 'heartbeat');
-    fd.append('id', noticiaId);
-    fd.append('csrf_token', csrf);
+    fd.append('action', 'heartbeat'); fd.append('id', noticiaId); fd.append('csrf_token', csrf);
     fetch(base + '/admin/api-autosave.php', { method: 'POST', body: fd })
-      .then(function(r){ return r.json(); })
-      .then(function(res){
-        if (res.bloqueado) {
-          alert('⚠️ Atenção: Esta matéria está sendo editada simultaneamente por ' + res.editor_nome + '. Tenha cuidado para não sobrescrever alterações.');
-        }
-      })
-      .catch(function(){});
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        if (res.bloqueado) alert('Atenção: Esta matéria está sendo editada simultaneamente por ' + res.editor_nome + '.');
+      }).catch(function () {});
   }
 
-  // Inicia ciclos de Autosave (30s) e Heartbeat (20s)
-  autoSaveTimer = setInterval(triggerAutosave, 30000);
-  if (noticiaId > 0) {
-    heartbeatTimer = setInterval(runHeartbeat, 20000);
-    runHeartbeat();
-  }
-
-  // Libera lock ao descarregar a página
-  window.addEventListener('beforeunload', function(){
+  setInterval(triggerAutosave, 30000);
+  if (noticiaId > 0) { setInterval(runHeartbeat, 20000); runHeartbeat(); }
+  window.addEventListener('beforeunload', function () {
     if (noticiaId > 0) {
       var fd = new FormData();
-      fd.append('action', 'release');
-      fd.append('id', noticiaId);
-      fd.append('csrf_token', csrf);
+      fd.append('action', 'release'); fd.append('id', noticiaId); fd.append('csrf_token', csrf);
       navigator.sendBeacon(base + '/admin/api-autosave.php', fd);
     }
   });
 
-  // Atalhos de teclado globais no Editor
-  document.addEventListener('keydown', function(e) {
-    // Ctrl+S / Cmd+S: Salvar rápido (rascunho ou formulário)
-    if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
-      e.preventDefault();
-      triggerAutosave();
-      return;
-    }
-    // Ctrl+P / Cmd+P: Alternar preview
-    if ((e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 'P')) {
-      e.preventDefault();
-      if (currentMode === 'edit') setEditorMode('split');
-      else if (currentMode === 'split') setEditorMode('preview');
-      else setEditorMode('edit');
-      return;
-    }
+  /* ---- 11. Paleta de comandos (Ctrl+K) & Ajuda (?) ---- */
+  var commands = [
+    { label: 'Salvar rascunho rápido', kbd: 'Ctrl+S', run: triggerAutosave },
+    { label: 'Enviar para revisão', kbd: '', run: function () { var b = document.createElement('input'); b.type = 'hidden'; b.name = 'acao_salvar'; b.value = 'revisao'; form.appendChild(b); form.submit(); } },
+    { label: 'Alternar pré-visualização', kbd: 'Ctrl+P', run: function () { setEditorMode(currentMode === 'edit' ? 'split' : 'edit'); } },
+    { label: 'Alternar painel lateral', kbd: 'Ctrl+.', run: function () { setDrawerOpen(!shell.classList.contains('is-drawer-open')); } },
+    { label: 'Ir para aba: Publicar', kbd: '', run: function () { openDrawerTab('ed-tab-publicar'); } },
+    { label: 'Ir para aba: Conteúdo', kbd: '', run: function () { openDrawerTab('ed-tab-conteudo'); } },
+    { label: 'Ir para aba: Mídia', kbd: '', run: function () { openDrawerTab('ed-tab-midia'); } },
+    { label: 'Ir para aba: SEO', kbd: '', run: function () { openDrawerTab('ed-tab-seo'); } },
+    { label: 'Ir para aba: Qualidade', kbd: '', run: function () { openDrawerTab('ed-tab-qualidade'); } },
+    { label: 'Ir para aba: Notas e histórico', kbd: '', run: function () { openDrawerTab('ed-tab-notas'); } }
+  ];
+
+  var cmdkInput = document.getElementById('ed-cmdk-input');
+  var cmdkList = document.getElementById('ed-cmdk-list');
+  function renderCmdk(q) {
+    if (!cmdkList) return;
+    var term = (q || '').trim().toLowerCase();
+    var filtered = commands.filter(function (c) { return !term || c.label.toLowerCase().indexOf(term) !== -1; });
+    cmdkList.innerHTML = filtered.map(function (c, idx) {
+      return '<button type="button" class="ed-cmdk-item" data-cmdk-idx="' + commands.indexOf(c) + '"><span>' + escQ(c.label) + '</span>' + (c.kbd ? '<span class="ed-cmdk-kbd">' + escQ(c.kbd) + '</span>' : '') + '</button>';
+    }).join('');
+  }
+  function openCmdk() {
+    renderCmdk('');
+    if (window.farolModal) window.farolModal.open('modal-cmdk');
+    setTimeout(function () { if (cmdkInput) { cmdkInput.value = ''; cmdkInput.focus(); } }, 40);
+  }
+  if (cmdkInput) cmdkInput.addEventListener('input', function () { renderCmdk(cmdkInput.value); });
+  if (cmdkList) {
+    cmdkList.addEventListener('click', function (e) {
+      var item = e.target.closest('[data-cmdk-idx]');
+      if (!item) return;
+      var c = commands[parseInt(item.getAttribute('data-cmdk-idx'), 10)];
+      if (window.farolModal) window.farolModal.close('modal-cmdk');
+      if (c) c.run();
+    });
+  }
+
+  document.getElementById('btn-open-cmdk')?.addEventListener('click', openCmdk);
+  document.getElementById('btn-open-help')?.addEventListener('click', function () {
+    if (window.farolModal) window.farolModal.open('modal-ed-help');
   });
 
-  // Garante sincronização final no submit
-  form.addEventListener('submit', function () {
-    syncWysiwygToTextarea();
-  });
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+      e.preventDefault(); e.stopImmediatePropagation(); openCmdk(); return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key === '.') {
+      e.preventDefault(); setDrawerOpen(!shell.classList.contains('is-drawer-open')); return;
+    }
+    if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+      e.preventDefault(); triggerAutosave(); return;
+    }
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 'P')) {
+      e.preventDefault(); setEditorMode(currentMode === 'edit' ? 'split' : (currentMode === 'split' ? 'preview' : 'edit')); return;
+    }
+    var tag = (e.target.tagName || '').toLowerCase();
+    var typing = tag === 'input' || tag === 'textarea' || e.target.isContentEditable;
+    if (e.key === '?' && !typing) {
+      e.preventDefault();
+      if (window.farolModal) window.farolModal.open('modal-ed-help');
+    }
+  }, true);
+
+  form.addEventListener('submit', function () { syncWysiwygToTextarea(); });
 })();
 </script>
 

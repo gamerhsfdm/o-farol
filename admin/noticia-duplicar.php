@@ -31,6 +31,11 @@ try {
         exit;
     }
 
+    if (!can_view_noticia($orig)) {
+        header('Location: ' . BASE_URL . '/admin/noticias.php?erro=' . urlencode('Você não tem permissão para duplicar esta matéria.'));
+        exit;
+    }
+
     $novoTitulo = '[Cópia] ' . $orig['titulo'];
     $novoSlug = slugify($novoTitulo) . '-' . substr(bin2hex(random_bytes(4)), 0, 4);
     $usuarioId = $_SESSION['usuario_id'] ?? null;
@@ -69,6 +74,6 @@ try {
     exit;
 
 } catch (Exception $e) {
-    header('Location: ' . BASE_URL . '/admin/noticias.php?erro=' . urlencode('Erro ao duplicar: ' . $e->getMessage()));
+    header('Location: ' . BASE_URL . '/admin/noticias.php?erro=' . urlencode(farol_erro_seguro($e, 'Não foi possível duplicar a matéria.')));
     exit;
 }

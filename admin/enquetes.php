@@ -76,7 +76,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['criar_enquete'])) {
                     exit;
                 } catch (Exception $e) {
                     if ($pdo->inTransaction()) $pdo->rollBack();
-                    $erro = "Erro ao cadastrar enquete: " . $e->getMessage();
+                    $erro = farol_erro_seguro($e, "Erro ao cadastrar enquete.");
                 }
             } else {
                 $erro = "Banco de dados temporariamente inacessível.";
@@ -113,7 +113,7 @@ if (isset($_GET['acao']) && $pdo) {
                 exit;
             }
         } catch (Exception $e) {
-            $erro = "Erro ao executar ação: " . $e->getMessage();
+            $erro = farol_erro_seguro($e, "Erro ao executar ação.");
         }
     }
 }
@@ -148,7 +148,7 @@ if ($pdo) {
             ];
         }
     } catch (Exception $e) {
-        $erro_carga = $e->getMessage();
+        $erro_carga = farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');
     }
 }
 
@@ -178,7 +178,7 @@ if ($enquete_destaque && $pdo) {
             ];
         }
     } catch (Exception $e) {
-        $erro_carga = $erro_carga ?: $e->getMessage();
+        $erro_carga = $erro_carga ?: farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');
     }
 }
 ?>

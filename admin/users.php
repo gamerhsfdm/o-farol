@@ -14,93 +14,167 @@ $pdo = getDBConnection();
 $sucesso = '';
 $erro = '';
 
-// Processamento de Ações: Criar Usuário, Alternar Status e Excluir
+// Processamento de Ações: salvar, alternar status, excluir, aprovar/recusar cadastros
+$sou_admin = user_role() === 'admin';
+$meu_id = user_id();
+
+/** Carrega o usuário-alvo e aplica as regras de hierarquia. Retorna [usuario|null, mensagem_de_erro|null]. */
+$carregar_alvo = function (PDO $pdo, int $id) use ($sou_admin): array {
+    $st = $pdo->prepare("SELECT id, nome, papel, ativo, cadastro_pendente FROM usuarios WHERE id = ? LIMIT 1");
+    $st->execute([$id]);
+    $alvo = $st->fetch();
+    if (!$alvo) {
+        return [null, 'Usuário não encontrado.'];
+    }
+    if (!$sou_admin && $alvo['papel'] === 'admin') {
+        return [null, 'Somente administradores podem alterar contas de administrador.'];
+    }
+    return [$alvo, null];
+};
+
+/** Garante que o sistema nunca fique sem administrador ativo. */
+$restam_admins = function (PDO $pdo, int $ignorar_id): int {
+    $st = $pdo->prepare("SELECT COUNT(*) FROM usuarios WHERE papel = 'admin' AND ativo = 1 AND id <> ?");
+    $st->execute([$ignorar_id]);
+    return (int)$st->fetchColumn();
+};
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verify_csrf($_POST['csrf_token'] ?? '')) {
         $erro = 'Sessão expirada. Tente novamente.';
+    } elseif (!$pdo) {
+        $erro = 'Banco de dados indisponível.';
     } else {
         $acao = $_POST['acao'] ?? '';
 
-        if ($acao === 'salvar_usuario') {
-            $id = (int)($_POST['id'] ?? 0);
-            $nome = trim($_POST['nome'] ?? '');
-            $email = trim($_POST['email'] ?? '');
-            $papel = $_POST['papel'] ?? 'editor';
-            $senha = $_POST['senha'] ?? '';
-            $ativo = isset($_POST['ativo']) ? 1 : 0;
+        try {
+            if ($acao === 'salvar_usuario') {
+                $id = (int)($_POST['id'] ?? 0);
+                $nome = trim($_POST['nome'] ?? '');
+                $email = mb_strtolower(trim($_POST['email'] ?? ''));
+                $papel = (string)($_POST['papel'] ?? 'editor');
+                $senha = $_POST['senha'] ?? '';
+                $ativo = isset($_POST['ativo']) ? 1 : 0;
 
-            if (empty($nome) || empty($email)) {
-                $erro = 'Nome e e-mail são obrigatórios.';
-            } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                $erro = 'Formato de e-mail inválido.';
-            } elseif ($id === 0 && (empty($senha) || strlen($senha) < 6)) {
-                $erro = 'Para novos usuários, a senha deve ter pelo menos 6 caracteres.';
-            } else {
-                try {
-                    if ($id > 0) {
-                        // Edição de usuário existente
-                        if (!empty($senha)) {
-                            if (strlen($senha) < 6) {
-                                throw new Exception('A nova senha deve ter no mínimo 6 caracteres.');
+                if (!in_array($papel, FAROL_PAPEIS, true)) {
+                    $papel = 'colaborador';
+                }
+
+                if (empty($nome) || empty($email)) {
+                    $erro = 'Nome e e-mail são obrigatórios.';
+                } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                    $erro = 'Formato de e-mail inválido.';
+                } elseif ($papel === 'admin' && !$sou_admin) {
+                    $erro = 'Somente administradores podem conceder o papel de administrador.';
+                } elseif (($id === 0 || $senha !== '') && ($msg_senha = farol_senha_invalida($senha)) !== null) {
+                    $erro = $msg_senha;
+                } else {
+                    $stmtDup = $pdo->prepare("SELECT id FROM usuarios WHERE email = ? AND id <> ?");
+                    $stmtDup->execute([$email, $id]);
+                    if ($stmtDup->fetch()) {
+                        $erro = 'Este endereço de e-mail já está cadastrado no sistema.';
+                    } elseif ($id > 0) {
+                        [$alvo, $msg] = $carregar_alvo($pdo, $id);
+                        if ($msg !== null) {
+                            $erro = $msg;
+                        } elseif ($alvo['papel'] === 'admin' && ($papel !== 'admin' || !$ativo) && $restam_admins($pdo, $id) < 1) {
+                            $erro = 'Não é possível rebaixar ou desativar o último administrador ativo.';
+                        } elseif ($id === $meu_id && (!$ativo || $papel !== $alvo['papel'])) {
+                            $erro = 'Você não pode alterar o próprio papel ou desativar a si mesmo.';
+                        } else {
+                            if ($senha !== '') {
+                                $hash = password_hash($senha, PASSWORD_DEFAULT);
+                                // Senha definida por outra pessoa é temporária: o usuário precisa trocá-la no próximo login
+                                $stmt = $pdo->prepare("UPDATE usuarios SET nome = ?, email = ?, papel = ?, ativo = ?, senha = ?, trocar_senha = ?, cadastro_pendente = IF(? = 1, 0, cadastro_pendente) WHERE id = ?");
+                                $stmt->execute([$nome, $email, $papel, $ativo, $hash, $id === $meu_id ? 0 : 1, $ativo, $id]);
+                            } else {
+                                $stmt = $pdo->prepare("UPDATE usuarios SET nome = ?, email = ?, papel = ?, ativo = ?, cadastro_pendente = IF(? = 1, 0, cadastro_pendente) WHERE id = ?");
+                                $stmt->execute([$nome, $email, $papel, $ativo, $ativo, $id]);
                             }
-                            $hash = password_hash($senha, PASSWORD_DEFAULT);
-                            $stmt = $pdo->prepare("UPDATE usuarios SET nome = ?, email = ?, papel = ?, ativo = ?, senha = ? WHERE id = ?");
-                            $stmt->execute([$nome, $email, $papel, $ativo, $hash, $id]);
-                        } else {
-                            $stmt = $pdo->prepare("UPDATE usuarios SET nome = ?, email = ?, papel = ?, ativo = ? WHERE id = ?");
-                            $stmt->execute([$nome, $email, $papel, $ativo, $id]);
+                            $mudou_papel = $alvo['papel'] !== $papel ? " (papel: {$alvo['papel']} → {$papel})" : '';
+                            log_audit('editar_usuario', 'usuarios', $id, "Usuário {$nome} atualizado{$mudou_papel}");
+                            $sucesso = "Usuário {$nome} atualizado com sucesso!";
                         }
-                        log_audit('editar_usuario', 'usuarios', $id, "Usuário {$nome} atualizado");
-                        $sucesso = "Usuário <strong>{$nome}</strong> atualizado com sucesso!";
                     } else {
-                        // Novo usuário
-                        $stmtCheck = $pdo->prepare("SELECT id FROM usuarios WHERE email = ?");
-                        $stmtCheck->execute([$email]);
-                        if ($stmtCheck->fetch()) {
-                            $erro = 'Este endereço de e-mail já está cadastrado no sistema.';
-                        } else {
-                            $hash = password_hash($senha, PASSWORD_DEFAULT);
-                            $stmt = $pdo->prepare("INSERT INTO usuarios (nome, email, senha, papel, ativo) VALUES (?, ?, ?, ?, ?)");
-                            $stmt->execute([$nome, $email, $hash, $papel, $ativo]);
-                            $novoId = (int)$pdo->lastInsertId();
-                            log_audit('criar_usuario', 'usuarios', $novoId, "Novo usuário {$nome} criado com papel {$papel}");
-                            $sucesso = "Novo usuário <strong>{$nome}</strong> cadastrado com sucesso!";
-                        }
+                        $hash = password_hash($senha, PASSWORD_DEFAULT);
+                        $stmt = $pdo->prepare("INSERT INTO usuarios (nome, email, senha, papel, ativo, trocar_senha) VALUES (?, ?, ?, ?, ?, 1)");
+                        $stmt->execute([$nome, $email, $hash, $papel, $ativo]);
+                        $novoId = (int)$pdo->lastInsertId();
+                        log_audit('criar_usuario', 'usuarios', $novoId, "Novo usuário {$nome} criado com papel {$papel}");
+                        $sucesso = "Novo usuário {$nome} cadastrado. Ele precisará trocar a senha no primeiro acesso.";
                     }
-                } catch (Exception $e) {
-                    $erro = 'Erro: ' . $e->getMessage();
+                }
+            } elseif ($acao === 'toggle_status') {
+                $id = (int)($_POST['id'] ?? 0);
+                [$alvo, $msg] = $carregar_alvo($pdo, $id);
+                if ($id === $meu_id) {
+                    $erro = 'Você não pode desativar seu próprio usuário em uso.';
+                } elseif ($msg !== null) {
+                    $erro = $msg;
+                } elseif ($alvo['papel'] === 'admin' && (int)$alvo['ativo'] === 1 && $restam_admins($pdo, $id) < 1) {
+                    $erro = 'Não é possível desativar o último administrador ativo.';
+                } else {
+                    $pdo->prepare("UPDATE usuarios SET ativo = NOT ativo, cadastro_pendente = 0 WHERE id = ?")->execute([$id]);
+                    log_audit('status_usuario', 'usuarios', $id, ((int)$alvo['ativo'] === 1 ? 'Desativou' : 'Ativou') . " o usuário {$alvo['nome']}");
+                    $sucesso = 'Status do usuário atualizado!';
+                }
+            } elseif ($acao === 'excluir') {
+                $id = (int)($_POST['id'] ?? 0);
+                [$alvo, $msg] = $carregar_alvo($pdo, $id);
+                if ($id === $meu_id) {
+                    $erro = 'Você não pode excluir sua própria conta enquanto estiver logado.';
+                } elseif ($msg !== null) {
+                    $erro = $msg;
+                } elseif ($alvo['papel'] === 'admin' && (int)$alvo['ativo'] === 1 && $restam_admins($pdo, $id) < 1) {
+                    $erro = 'Não é possível excluir o último administrador ativo.';
+                } else {
+                    $pdo->prepare("DELETE FROM usuarios WHERE id = ?")->execute([$id]);
+                    log_audit('excluir_usuario', 'usuarios', $id, "Usuário {$alvo['nome']} excluído do sistema");
+                    $sucesso = 'Usuário excluído com sucesso!';
+                }
+            } elseif ($acao === 'aprovar_cadastro' || $acao === 'recusar_cadastro') {
+                $id = (int)($_POST['id'] ?? 0);
+                [$alvo, $msg] = $carregar_alvo($pdo, $id);
+                if ($msg !== null) {
+                    $erro = $msg;
+                } elseif (empty($alvo['cadastro_pendente']) || (int)$alvo['ativo'] === 1) {
+                    $erro = 'Este cadastro não está mais pendente.';
+                } elseif ($acao === 'aprovar_cadastro') {
+                    $papel = (string)($_POST['papel'] ?? 'colaborador');
+                    if (!in_array($papel, FAROL_PAPEIS, true) || ($papel === 'admin' && !$sou_admin)) {
+                        $papel = 'colaborador';
+                    }
+                    $pdo->prepare("UPDATE usuarios SET ativo = 1, cadastro_pendente = 0, papel = ? WHERE id = ?")->execute([$papel, $id]);
+                    log_audit('aprovar_cadastro', 'usuarios', $id, "Cadastro de {$alvo['nome']} aprovado com papel {$papel}");
+                    $sucesso = "Cadastro de {$alvo['nome']} aprovado. O acesso já está liberado.";
+                } else {
+                    $pdo->prepare("DELETE FROM usuarios WHERE id = ? AND cadastro_pendente = 1 AND ativo = 0")->execute([$id]);
+                    log_audit('recusar_cadastro', 'usuarios', $id, "Cadastro de {$alvo['nome']} recusado");
+                    $sucesso = "Cadastro de {$alvo['nome']} recusado e removido.";
                 }
             }
-        } elseif ($acao === 'toggle_status') {
-            $id = (int)($_POST['id'] ?? 0);
-            if ($id === (int)($_SESSION['usuario_id'] ?? 0)) {
-                $erro = 'Você não pode desativar seu próprio usuário em uso.';
-            } else {
-                $stmt = $pdo->prepare("UPDATE usuarios SET ativo = NOT ativo WHERE id = ?");
-                $stmt->execute([$id]);
-                $sucesso = "Status do usuário atualizado!";
-            }
-        } elseif ($acao === 'excluir') {
-            $id = (int)($_POST['id'] ?? 0);
-            if ($id === (int)($_SESSION['usuario_id'] ?? 0)) {
-                $erro = 'Você não pode excluir sua própria conta enquanto estiver logado.';
-            } else {
-                $stmt = $pdo->prepare("DELETE FROM usuarios WHERE id = ?");
-                $stmt->execute([$id]);
-                log_audit('excluir_usuario', 'usuarios', $id, "Usuário excluído do sistema");
-                $sucesso = "Usuário excluído com sucesso!";
-            }
+        } catch (Exception $e) {
+            $erro = farol_erro_seguro($e, 'Não foi possível concluir a operação com o usuário.');
         }
     }
 }
 
-// Lista usuários
+// Lista usuários e cadastros pendentes
 $usuarios = [];
+$pendentes = [];
 if ($pdo) {
     try {
         $stmt = $pdo->query("SELECT * FROM usuarios ORDER BY id ASC");
-        $usuarios = $stmt->fetchAll();
-    } catch (Exception $e) {}
+        foreach ($stmt->fetchAll() as $linha) {
+            if (!empty($linha['cadastro_pendente']) && (int)$linha['ativo'] === 0) {
+                $pendentes[] = $linha;
+            } else {
+                $usuarios[] = $linha;
+            }
+        }
+    } catch (Exception $e) {
+        $erro = $erro ?: farol_erro_seguro($e, 'Não foi possível carregar a equipe.');
+    }
 }
 
 // Papéis disponíveis com descrições amigáveis
@@ -119,12 +193,53 @@ $papeis = [
 
 <?php $tons_papel = ['admin' => 'accent', 'editor_chefe' => 'warn', 'editor' => 'ok', 'colaborador' => 'info']; ?>
 
+<?php if (!empty($pendentes)): ?>
+<!-- Cadastros aguardando aprovação -->
+<div class="card card--flush mb-6" id="cadastros-pendentes">
+  <div class="card__head">
+    <div>
+      <div class="card__title">Cadastros aguardando aprovação</div>
+      <div class="card__sub"><?= count($pendentes) ?> pessoa<?= count($pendentes) === 1 ? '' : 's' ?> solicitou acesso ao painel</div>
+    </div>
+  </div>
+  <div class="tbl-wrap">
+    <table class="tbl" style="min-width:720px">
+      <thead><tr><th>Solicitante</th><th>E-mail</th><th>Pedido em</th><th class="t-right">Decisão</th></tr></thead>
+      <tbody>
+        <?php foreach ($pendentes as $pd): ?>
+          <tr>
+            <td><div class="cell"><span class="avatar"><?= e(ui_initials($pd['nome'])) ?></span><div class="cell__title"><?= e($pd['nome']) ?></div></div></td>
+            <td class="mono"><?= e($pd['email']) ?></td>
+            <td class="t-nowrap muted"><?= e(ui_date($pd['criado_em'] ?? null)) ?></td>
+            <td class="t-right t-nowrap">
+              <form action="<?= BASE_URL ?>/admin/users.php" method="POST" style="display:inline-flex;gap:6px;align-items:center">
+                <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>">
+                <input type="hidden" name="id" value="<?= (int)$pd['id'] ?>">
+                <select name="papel" class="select" style="height:30px;padding-top:0;padding-bottom:0;font-size:12.25px" aria-label="Papel para <?= e($pd['nome']) ?>">
+                  <option value="colaborador">Colaborador</option>
+                  <option value="editor">Editor</option>
+                  <?php if ($sou_admin): ?><option value="editor_chefe">Editor-chefe</option><?php endif; ?>
+                </select>
+                <button type="submit" name="acao" value="aprovar_cadastro" class="btn btn--sm btn--primary"><?= ui_icon('check', 'ic--sm') ?> Aprovar</button>
+                <button type="submit" name="acao" value="recusar_cadastro" class="btn btn--sm btn--danger" onclick="return confirm('Recusar e remover este cadastro?');">Recusar</button>
+              </form>
+            </td>
+          </tr>
+        <?php endforeach; ?>
+      </tbody>
+    </table>
+  </div>
+</div>
+<?php endif; ?>
+
 <!-- Níveis de acesso -->
-<div class="cols cols--4 mb-6">
-  <?php foreach ($papeis as $chave => $info): ?>
-    <div class="card" style="padding:16px 18px">
-      <?= ui_badge($info['nome'], $tons_papel[$chave] ?? 'neutral') ?>
-      <p class="muted text-sm" style="margin-top:10px"><?= e($info['desc']) ?></p>
+<div class="role-strip">
+  <?php foreach ($papeis as $chave => $info):
+    $tone_r = $tons_papel[$chave] ?? 'neutral';
+  ?>
+    <div class="role-cell role-cell--<?= e($tone_r) ?>">
+      <?= ui_badge($info['nome'], $tone_r) ?>
+      <p><?= e($info['desc']) ?></p>
     </div>
   <?php endforeach; ?>
 </div>
@@ -164,6 +279,7 @@ $papeis = [
               <td class="t-nowrap muted"><?= $u['ultimo_login'] ? e(ui_date($u['ultimo_login'])) : 'Nunca acessou' ?></td>
               <td class="t-right t-nowrap">
                 <span class="row-actions">
+                  <?php if ($sou_admin || $u['papel'] !== 'admin'): ?>
                   <button type="button" class="btn btn--sm btn--ghost" data-edit-user="<?= e((string)json_encode(['id' => (int)$u['id'], 'nome' => $u['nome'], 'email' => $u['email'], 'papel' => $u['papel'], 'ativo' => (int)$u['ativo']], JSON_UNESCAPED_UNICODE)) ?>">Editar</button>
                   <?php if (!$eu): ?>
                     <form action="<?= BASE_URL ?>/admin/users.php" method="POST" style="display:inline">
@@ -179,6 +295,7 @@ $papeis = [
                       <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>">
                       <button type="submit" class="icon-btn icon-btn--sm icon-btn--danger" title="Excluir" aria-label="Excluir <?= e($u['nome']) ?>"><?= ui_icon('trash') ?></button>
                     </form>
+                  <?php endif; ?>
                   <?php endif; ?>
                 </span>
               </td>
@@ -216,7 +333,7 @@ $papeis = [
             <option value="editor">Editor</option>
             <option value="editor_chefe">Editor-chefe</option>
             <option value="colaborador">Colaborador</option>
-            <option value="admin">Administrador</option>
+            <?php if ($sou_admin): ?><option value="admin">Administrador</option><?php endif; ?>
           </select>
         </div>
         <div class="field">
@@ -226,7 +343,7 @@ $papeis = [
       </div>
       <div class="field">
         <label class="label" for="modal-senha" id="label-senha">Senha de acesso *</label>
-        <input type="password" name="senha" id="modal-senha" placeholder="Mínimo de 6 caracteres" autocomplete="new-password" class="input">
+        <input type="password" name="senha" id="modal-senha" placeholder="Mín. 8 caracteres, letras e números" autocomplete="new-password" class="input">
         <span class="hint" id="hint-senha" hidden>Deixe em branco para manter a senha atual.</span>
       </div>
     </div>
@@ -249,7 +366,7 @@ $papeis = [
     f('modal-papel').value = 'editor'; f('modal-ativo').checked = true;
     f('modal-senha').required = true;
     f('label-senha').textContent = 'Senha de acesso *';
-    f('modal-senha').placeholder = 'Mínimo de 6 caracteres';
+    f('modal-senha').placeholder = 'Mín. 8 caracteres, letras e números';
     f('hint-senha').hidden = true;
   }
   document.addEventListener('click', function (ev) {

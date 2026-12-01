@@ -217,3 +217,35 @@ function load_home_data(?PDO $pdo, array $settings): array {
 
     return $data;
 }
+
+/** Blocos da capa que podem ser reordenados no painel: chave => [rótulo, descrição]. */
+function home_blocos_disponiveis(): array
+{
+    return [
+        'manchete'  => ['Manchete principal', 'A reportagem de maior destaque, com foto grande'],
+        'destaques' => ['Outros destaques', 'Faixa com as notícias secundárias logo abaixo da manchete'],
+        'ultimas'   => ['Últimas notícias + mais lidas + enquete', 'Coluna principal com a lateral de participação'],
+        'editorias' => ['Editorias', 'Ciência, jogos, cultura e demais seções por categoria'],
+        'opiniao'   => ['Opinião e flagrante', 'Coluna de opinião e foto da semana'],
+        'campus'    => ['Do campus', 'Clube do Livro, placares, processos seletivos e edição'],
+    ];
+}
+
+/** Ordem dos blocos a partir da configuração (lista separada por vírgulas); completa com o que faltar. */
+function home_ordem_blocos(string $csv): array
+{
+    $validos = array_keys(home_blocos_disponiveis());
+    $ordem = [];
+    foreach (explode(',', $csv) as $c) {
+        $c = trim($c);
+        if (in_array($c, $validos, true) && !in_array($c, $ordem, true)) {
+            $ordem[] = $c;
+        }
+    }
+    foreach ($validos as $v) {
+        if (!in_array($v, $ordem, true)) {
+            $ordem[] = $v;
+        }
+    }
+    return $ordem;
+}

@@ -20,6 +20,7 @@ if ($pdo && !empty($termo)) {
                                ORDER BY n.publicado_em DESC LIMIT 25");
         $stmt->execute([$busca, $busca, $busca, $busca]);
         $resultados = $stmt->fetchAll();
+        farol_registrar_busca($pdo, $termo, count($resultados));
     } catch (Exception $e) {
         error_log('O Farol: falha na busca pública: ' . $e->getMessage());
     }

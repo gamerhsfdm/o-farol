@@ -14,7 +14,9 @@ $erro = '';
 $erro_carga = '';
 
 // Ações de Moderação (Aprovar, Rejeitar, Excluir)
-if (isset($_GET['acao']) && isset($_GET['id']) && $pdo) {
+if (isset($_GET['acao']) && isset($_GET['id']) && $pdo && !verify_csrf($_GET['csrf_token'] ?? '')) {
+    $erro = "Sessão inválida ou expirada. Tente novamente.";
+} elseif (isset($_GET['acao']) && isset($_GET['id']) && $pdo) {
     $cId = (int)$_GET['id'];
     $acao = $_GET['acao'];
 
@@ -22,18 +24,21 @@ if (isset($_GET['acao']) && isset($_GET['id']) && $pdo) {
         if ($acao === 'aprovar') {
             $stmt = $pdo->prepare("UPDATE comentarios SET status = 'aprovado' WHERE id = ?");
             $stmt->execute([$cId]);
+            log_audit('moderar_comentario', 'comentarios', $cId, 'Comentário aprovado');
             $mensagem = "Comentário aprovado e visível na reportagem!";
         } elseif ($acao === 'rejeitar') {
             $stmt = $pdo->prepare("UPDATE comentarios SET status = 'rejeitado' WHERE id = ?");
             $stmt->execute([$cId]);
+            log_audit('moderar_comentario', 'comentarios', $cId, 'Comentário rejeitado/ocultado');
             $mensagem = "Comentário rejeitado e ocultado do site!";
         } elseif ($acao === 'excluir') {
             $stmt = $pdo->prepare("DELETE FROM comentarios WHERE id = ?");
             $stmt->execute([$cId]);
+            log_audit('excluir_comentario', 'comentarios', $cId, 'Comentário excluído');
             $mensagem = "Comentário excluído com sucesso!";
         }
     } catch (Exception $e) {
-        $erro = "Erro ao moderar comentário: " . $e->getMessage();
+        $erro = farol_erro_seguro($e, "Erro ao moderar comentário.");
     }
 }
 
@@ -47,7 +52,7 @@ if ($pdo) {
                              ORDER BY c.id DESC");
         $comentarios_lista = $stmt->fetchAll();
     } catch (Exception $e) {
-        $erro_carga = $e->getMessage();
+        $erro_carga = farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');
     }
 }
 $pendentes = 0;
@@ -99,12 +104,12 @@ foreach ($comentarios_lista as $cm) {
               <td class="t-right t-nowrap">
                 <span class="row-actions">
                   <?php if ($com['status'] !== 'aprovado'): ?>
-                    <a href="?acao=aprovar&id=<?= (int)$com['id'] ?>" class="btn btn--sm"><?= ui_icon('check', 'ic--sm') ?> Aprovar</a>
+                    <a href="?acao=aprovar&id=<?= (int)$com['id'] ?>&csrf_token=<?= csrf_token() ?>" class="btn btn--sm"><?= ui_icon('check', 'ic--sm') ?> Aprovar</a>
                   <?php endif; ?>
                   <?php if ($com['status'] !== 'rejeitado'): ?>
-                    <a href="?acao=rejeitar&id=<?= (int)$com['id'] ?>" class="btn btn--sm btn--ghost">Ocultar</a>
+                    <a href="?acao=rejeitar&id=<?= (int)$com['id'] ?>&csrf_token=<?= csrf_token() ?>" class="btn btn--sm btn--ghost">Ocultar</a>
                   <?php endif; ?>
-                  <a href="?acao=excluir&id=<?= (int)$com['id'] ?>" class="icon-btn icon-btn--sm icon-btn--danger" title="Excluir" aria-label="Excluir comentário"
+                  <a href="?acao=excluir&id=<?= (int)$com['id'] ?>&csrf_token=<?= csrf_token() ?>" class="icon-btn icon-btn--sm icon-btn--danger" title="Excluir" aria-label="Excluir comentário"
                      data-confirm="Este comentário será excluído permanentemente." data-confirm-title="Excluir comentário?" data-confirm-ok="Excluir"><?= ui_icon('trash') ?></a>
                 </span>
               </td>

@@ -27,6 +27,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $erro = 'Por favor, preencha todos os campos obrigatórios (*).';
         } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $erro = 'Informe um endereço de e-mail institucional válido.';
+        } elseif (mb_strlen($titulo) > 200 || mb_strlen($nome) > 120 || mb_strlen($turma) > 100 || mb_strlen($descricao) > 5000 || mb_strlen($justificativa) > 3000) {
+            $erro = 'Algum campo ultrapassou o tamanho permitido. Resuma o texto e tente novamente.';
+        } elseif (!in_array($tipo, ['reportagem', 'projeto_cientifico', 'evento', 'resenha', 'esporte', 'outro'], true)) {
+            $erro = 'Tipo de sugestão inválido.';
+        } elseif (farol_contar_eventos_ip('pauta_publica', 60) >= 5) {
+            $erro = 'Você já enviou várias sugestões nesta hora. Tente novamente mais tarde.';
         } else {
             // Se houver justificativa preenchida pelo aluno, anexa na descrição formatada
             $descricaoCompleta = $descricao;
@@ -38,9 +44,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 try {
                     $stmt = $pdo->prepare("INSERT INTO pautas_sugestoes (nome_estudante, email, turma_curso, tipo_sugestao, titulo_sugestao, descricao, status, criado_em) VALUES (?, ?, ?, ?, ?, ?, 'pendente', NOW())");
                     $stmt->execute([$nome, $email, $turma, $tipo, $titulo, $descricaoCompleta]);
+                    log_audit('pauta_publica', 'pautas_sugestoes', (int)$pdo->lastInsertId(), 'Sugestão de pauta enviada pelo portal');
                     $sucesso = true;
                 } catch (Exception $e) {
-                    $erro = 'Erro ao registrar pauta: ' . $e->getMessage();
+                    $erro = farol_erro_seguro($e, 'Não foi possível registrar a pauta agora. Tente novamente.');
                 }
             } else {
                 // Modo demonstração

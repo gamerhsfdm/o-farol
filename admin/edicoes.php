@@ -34,7 +34,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['criar_edicao'])) {
                 log_audit('criar_edicao', 'edicoes', $novoId, "Edição Nº {$numero} cadastrada");
                 $mensagem = "Edição Nº {$numero} cadastrada com sucesso!";
             } catch (Exception $e) {
-                $erro = "Erro ao cadastrar edição: " . $e->getMessage();
+                $erro = farol_erro_seguro($e, "Erro ao cadastrar edição.");
             }
         } else {
             $erro = "Banco de dados temporariamente inacessível.";
@@ -53,7 +53,7 @@ if ($pdo) {
                              ORDER BY e.numero DESC");
         $edicoes = $stmt->fetchAll();
     } catch (Exception $e) {
-        $erro_carga = $e->getMessage();
+        $erro_carga = farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');
     }
 }
 ?>
@@ -70,38 +70,72 @@ if ($pdo) {
         '<button type="button" class="btn btn--primary" data-modal-open="modal-nova-edicao">' . ui_icon('plus') . ' Nova edição</button>') ?>
   </div>
 <?php else: ?>
+  <?php
+    $edicao_destaque = $edicoes[0];
+    foreach ($edicoes as $ed_cand) {
+      if (!empty($ed_cand['destaque'])) { $edicao_destaque = $ed_cand; break; }
+    }
+    $edicoes_arquivo = array_values(array_filter($edicoes, static fn($e_item) => (int)$e_item['id'] !== (int)$edicao_destaque['id']));
+  ?>
+
+  <!-- Edição em destaque -->
+  <section class="issue-hero" aria-label="Edição principal">
+    <div class="issue-hero__cover">
+      <?php if (!empty($edicao_destaque['capa_url'])): ?>
+        <img src="<?= BASE_URL ?>/<?= e((string)$edicao_destaque['capa_url']) ?>" alt="Capa Edição <?= e((string)$edicao_destaque['numero']) ?>">
+      <?php else: ?>
+        <div class="issue-card__empty">Sem capa</div>
+      <?php endif; ?>
+    </div>
+    <div class="issue-hero__body">
+      <div>
+        <div class="issue-hero__kicker">
+          <?= ui_badge('Edição nº ' . (string)$edicao_destaque['numero'], 'brand') ?>
+          <?php if (!empty($edicao_destaque['destaque'])): ?><?= ui_badge('Atual', 'accent') ?><?php endif; ?>
+          <span class="muted text-xs strong" style="text-transform:uppercase;letter-spacing:.06em"><?= e($edicao_destaque['mes_ano']) ?></span>
+        </div>
+        <h2 class="issue-hero__title"><?= e($edicao_destaque['titulo']) ?></h2>
+        <p class="issue-hero__desc"><?= e($edicao_destaque['descricao'] ?: 'Edição oficial do jornal escolar.') ?></p>
+      </div>
+      <div class="issue-hero__foot">
+        <span class="muted text-sm strong"><?= (int)$edicao_destaque['total_noticias'] ?> matéria<?= (int)$edicao_destaque['total_noticias'] === 1 ? '' : 's' ?> vinculada<?= (int)$edicao_destaque['total_noticias'] === 1 ? '' : 's' ?></span>
+        <span class="row" style="gap:8px"><a href="<?= BASE_URL ?>/admin/edicao-montar.php?id=<?= (int)$edicao_destaque['id'] ?>" class="btn btn--primary btn--sm">Montar edição / PDF</a>
+        <a href="<?= BASE_URL ?>/admin/noticias.php?edicao=<?= (int)$edicao_destaque['id'] ?>" class="btn btn--sm">Ver matérias &rarr;</a></span>
+      </div>
+    </div>
+  </section>
+
+  <?php if (!empty($edicoes_arquivo)): ?>
   <div class="cols cols--3">
-    <?php foreach ($edicoes as $ed): ?>
-      <div class="card card--hover card--flush" style="display:flex;flex-direction:column;justify-content:space-between">
-        <div style="position:relative;height:180px;background:var(--surface-2);overflow:hidden">
+    <?php foreach ($edicoes_arquivo as $ed): ?>
+      <div class="card card--hover issue-card">
+        <div class="issue-card__cover">
           <?php if (!empty($ed['capa_url'])): ?>
-            <img src="<?= BASE_URL ?>/<?= e((string)$ed['capa_url']) ?>" alt="Capa Edição <?= e((string)$ed['numero']) ?>" style="width:100%;height:100%;object-fit:cover">
+            <img src="<?= BASE_URL ?>/<?= e((string)$ed['capa_url']) ?>" alt="Capa Edição <?= e((string)$ed['numero']) ?>" loading="lazy">
           <?php else: ?>
-            <div style="width:100%;height:100%;display:grid;place-items:center;color:var(--muted)">Sem capa</div>
+            <div class="issue-card__empty">Sem capa</div>
           <?php endif; ?>
-          <div style="position:absolute;top:10px;left:10px;display:flex;gap:6px">
+          <div class="issue-card__badges">
             <?= ui_badge('Nº ' . (string)$ed['numero'], 'brand') ?>
-            <?php if (!empty($ed['destaque'])): ?>
-              <?= ui_badge('Atual', 'accent') ?>
-            <?php endif; ?>
           </div>
         </div>
 
-        <div style="padding:16px;flex:1;display:flex;flex-direction:column;justify-content:space-between">
+        <div class="issue-card__body">
           <div>
-            <span class="muted text-sm font-bold uppercase" style="letter-spacing:0.04em;display:block;margin-bottom:4px"><?= e($ed['mes_ano']) ?></span>
-            <h3 class="strong" style="font-size:16px;line-height:1.25;margin-bottom:8px"><?= e($ed['titulo']) ?></h3>
-            <p class="muted text-sm clamp-2"><?= e($ed['descricao'] ?: 'Edição oficial do jornal escolar.') ?></p>
+            <div class="issue-card__date"><?= e($ed['mes_ano']) ?></div>
+            <h3 class="issue-card__title"><?= e($ed['titulo']) ?></h3>
+            <p class="issue-card__desc clamp-2"><?= e($ed['descricao'] ?: 'Edição oficial do jornal escolar.') ?></p>
           </div>
 
-          <div class="card__foot" style="margin-top:14px;padding:12px 0 0 0">
-            <span><?= (int)$ed['total_noticias'] ?> matérias</span>
-            <a href="<?= BASE_URL ?>/admin/noticias.php?edicao=<?= (int)$ed['id'] ?>" class="link text-sm strong">Ver matérias →</a>
+          <div class="issue-card__foot">
+            <span><?= (int)$ed['total_noticias'] ?> matéria<?= (int)$ed['total_noticias'] === 1 ? '' : 's' ?></span>
+            <span><a href="<?= BASE_URL ?>/admin/edicao-montar.php?id=<?= (int)$ed['id'] ?>" class="link">Montar / PDF</a> · <a href="<?= BASE_URL ?>/admin/noticias.php?edicao=<?= (int)$ed['id'] ?>" class="link">Matérias &rarr;</a></span>
           </div>
         </div>
       </div>
     <?php endforeach; ?>
   </div>
+  <?php endif; ?>
 <?php endif; ?>
 
 <!-- MODAL NOVA EDIÇÃO -->

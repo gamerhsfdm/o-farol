@@ -2,6 +2,10 @@
 credenciais.txt
 .env
 
+# Backups gerados pelo painel (contêm dados reais)
+storage/backups/*
+!storage/backups/.gitkeep
+
 # Dependências
 node_modules/
 vendor/

@@ -11,6 +11,30 @@ if (!defined('FAROL_APP')) {
     define('FAROL_APP', true);
 }
 
+/**
+ * Carrega o arquivo .env da raiz (se existir) para as variáveis de ambiente do PHP.
+ * Variáveis já definidas no servidor têm prioridade e nunca são sobrescritas.
+ */
+function farol_carregar_env(): void
+{
+    $arquivo = __DIR__ . '/../.env';
+    if (!is_readable($arquivo)) {
+        return;
+    }
+    foreach (file($arquivo, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $linha) {
+        $linha = trim($linha);
+        if ($linha === '' || $linha[0] === '#' || !str_contains($linha, '=')) {
+            continue;
+        }
+        [$chave, $valor] = array_map('trim', explode('=', $linha, 2));
+        $valor = trim($valor, "\"'");
+        if ($chave !== '' && getenv($chave) === false) {
+            putenv($chave . '=' . $valor);
+        }
+    }
+}
+farol_carregar_env();
+
 // Configurações padrão do ambiente XAMPP
 define('DB_HOST', getenv('DB_HOST') ?: '127.0.0.1');
 define('DB_PORT', getenv('DB_PORT') ?: '3306');

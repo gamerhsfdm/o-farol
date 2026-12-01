@@ -45,7 +45,7 @@ if ($pdo) {
             }
         }
     } catch (Exception $e) {
-        $erro_carga = $erro_carga ?: $e->getMessage();
+        $erro_carga = $erro_carga ?: farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');
     }
 
     try {
@@ -56,35 +56,46 @@ if ($pdo) {
             }
         }
     } catch (Exception $e) {
-        $erro_carga = $erro_carga ?: $e->getMessage();
+        $erro_carga = $erro_carga ?: farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');
     }
 
     try {
         $stmt = $pdo->query("SELECT c.nome, c.cor, COUNT(n.id) AS qtd FROM categorias c LEFT JOIN noticias n ON n.categoria_id = c.id GROUP BY c.id, c.nome, c.cor ORDER BY qtd DESC, c.nome ASC LIMIT 5");
         $por_categoria = $stmt->fetchAll();
     } catch (Exception $e) {
-        $erro_carga = $erro_carga ?: $e->getMessage();
+        $erro_carga = $erro_carga ?: farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');
     }
 
     try {
-        $stmt = $pdo->query("SELECT n.*, c.nome AS categoria_nome FROM noticias n JOIN categorias c ON n.categoria_id = c.id ORDER BY n.id DESC LIMIT 6");
+        if (can('noticias.ver_todas')) {
+            $stmt = $pdo->query("SELECT n.*, c.nome AS categoria_nome FROM noticias n JOIN categorias c ON n.categoria_id = c.id ORDER BY n.id DESC LIMIT 6");
+        } else {
+            $stmt = $pdo->prepare("SELECT n.*, c.nome AS categoria_nome FROM noticias n JOIN categorias c ON n.categoria_id = c.id WHERE n.criado_por = ? ORDER BY n.id DESC LIMIT 6");
+            $stmt->execute([user_id()]);
+        }
         $ultimas = $stmt->fetchAll();
     } catch (Exception $e) {
-        $erro_carga = $erro_carga ?: $e->getMessage();
+        $erro_carga = $erro_carga ?: farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');
     }
 
     try {
         $stmt = $pdo->query("SELECT id, titulo, agendado_para FROM noticias WHERE status = 'agendado' AND agendado_para IS NOT NULL ORDER BY agendado_para ASC LIMIT 4");
         $agenda = $stmt->fetchAll();
     } catch (Exception $e) {
-        $erro_carga = $erro_carga ?: $e->getMessage();
+        $erro_carga = $erro_carga ?: farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');
     }
 
     try {
-        $stmt = $pdo->query("SELECT l.acao, l.detalhes, l.criado_em, u.nome AS usuario_nome FROM logs_auditoria l LEFT JOIN usuarios u ON u.id = l.usuario_id ORDER BY l.id DESC LIMIT 8");
+        $ruido = "l.acao NOT IN ('login_falha','comentario_publico','pauta_publica','login','logout')";
+        if (can('auditoria.ver')) {
+            $stmt = $pdo->query("SELECT l.acao, l.detalhes, l.criado_em, u.nome AS usuario_nome FROM logs_auditoria l LEFT JOIN usuarios u ON u.id = l.usuario_id WHERE $ruido ORDER BY l.id DESC LIMIT 8");
+        } else {
+            $stmt = $pdo->prepare("SELECT l.acao, l.detalhes, l.criado_em, u.nome AS usuario_nome FROM logs_auditoria l LEFT JOIN usuarios u ON u.id = l.usuario_id WHERE l.usuario_id = ? AND $ruido ORDER BY l.id DESC LIMIT 8");
+            $stmt->execute([user_id()]);
+        }
         $atividades = $stmt->fetchAll();
     } catch (Exception $e) {
-        $erro_carga = $erro_carga ?: $e->getMessage();
+        $erro_carga = $erro_carga ?: farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');
     }
 }
 
@@ -106,7 +117,7 @@ foreach ($por_categoria as $i => $c) {
     $grad[] = $por_categoria[$i]['_cor'] . ' ' . round($acc, 2) . '% ' . round($acc + $pct, 2) . '%';
     $acc += $pct;
 }
-$donut_bg = ($total_cat > 0) ? 'conic-gradient(' . implode(', ', $grad) . ')' : 'conic-gradient(#e5e7eb 0 100%)';
+$donut_bg = ($total_cat > 0) ? 'conic-gradient(' . implode(', ', $grad) . ')' : 'conic-gradient(#e6e5e0 0 100%)';
 
 $rotulos = [
     'login'            => ['Entrou no painel', 'user'],
@@ -129,39 +140,27 @@ $meses = ['', 'JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OU
   <?= ui_load_error($erro_carga) ?>
 <?php endif; ?>
 
-<!-- Indicadores -->
-<div class="cols cols--4 mb-6">
-  <div class="card stat">
-    <div>
-      <div class="stat__label">Notícias</div>
-      <div class="stat__value"><?= $total_noticias ?></div>
-      <div class="stat__foot">Total cadastrado</div>
-    </div>
-    <div class="stat__icon"><?= ui_icon('news') ?></div>
+<!-- Indicadores (KPI strip unificado) -->
+<div class="kpi-strip">
+  <div class="kpi-cell">
+    <div class="kpi-cell__top"><span>Notícias</span><?= ui_icon('news') ?></div>
+    <div class="kpi-cell__val"><?= $total_noticias ?></div>
+    <div class="kpi-cell__meta">Total cadastrado</div>
   </div>
-  <div class="card stat">
-    <div>
-      <div class="stat__label">Publicadas</div>
-      <div class="stat__value"><?= $publicadas ?></div>
-      <div class="stat__foot"><?= $pct_pub ?>% do total</div>
-    </div>
-    <div class="stat__icon stat__icon--ok"><?= ui_icon('check-c') ?></div>
+  <div class="kpi-cell">
+    <div class="kpi-cell__top"><span>Publicadas</span><?= ui_icon('check-c') ?></div>
+    <div class="kpi-cell__val"><?= $publicadas ?></div>
+    <div class="kpi-cell__meta"><?= $pct_pub ?>% do total</div>
   </div>
-  <div class="card stat">
-    <div>
-      <div class="stat__label">Em revisão</div>
-      <div class="stat__value"><?= $em_revisao ?></div>
-      <div class="stat__foot"><?= $rascunhos ?> rascunho<?= $rascunhos === 1 ? '' : 's' ?> · <?= $agendadas ?> agendada<?= $agendadas === 1 ? '' : 's' ?></div>
-    </div>
-    <div class="stat__icon stat__icon--warn"><?= ui_icon('clock') ?></div>
+  <div class="kpi-cell">
+    <div class="kpi-cell__top"><span>Em revisão</span><?= ui_icon('clock') ?></div>
+    <div class="kpi-cell__val"><?= $em_revisao ?></div>
+    <div class="kpi-cell__meta"><?= $rascunhos ?> rascunho<?= $rascunhos === 1 ? '' : 's' ?> · <?= $agendadas ?> agendada<?= $agendadas === 1 ? '' : 's' ?></div>
   </div>
-  <div class="card stat">
-    <div>
-      <div class="stat__label">Visualizações</div>
-      <div class="stat__value"><?= e($views_fmt) ?></div>
-      <div class="stat__foot">Soma de todas as notícias</div>
-    </div>
-    <div class="stat__icon stat__icon--accent"><?= ui_icon('trending') ?></div>
+  <div class="kpi-cell">
+    <div class="kpi-cell__top"><span>Visualizações</span><?= ui_icon('trending') ?></div>
+    <div class="kpi-cell__val"><?= e($views_fmt) ?></div>
+    <div class="kpi-cell__meta">Soma de todas as notícias</div>
   </div>
 </div>
 
@@ -196,22 +195,28 @@ $meses = ['', 'JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OU
     <div class="card__head">
       <div>
         <div class="card__title">Por categoria</div>
-        <div class="card__sub">Editorias com mais notícias</div>
+        <div class="card__sub"><?= $total_noticias ?> notícias distribuídas</div>
       </div>
     </div>
     <div class="card__body">
       <?php if ($total_cat === 0): ?>
         <?= ui_empty('folder', 'Nenhuma notícia categorizada', 'A distribuição aparece quando houver notícias nas categorias.') ?>
       <?php else: ?>
-        <div class="donut" style="background: <?= e($donut_bg) ?>">
-          <div class="donut__center"><strong><?= $total_noticias ?></strong><span>notícias</span></div>
-        </div>
-        <div class="legend" style="margin-top: 22px">
-          <?php foreach ($por_categoria as $c): ?>
-            <div class="legend__row">
-              <i class="legend__dot" style="background: <?= e($c['_cor']) ?>"></i>
-              <span class="truncate-1"><?= e($c['nome']) ?></span>
-              <span class="legend__val"><?= (int)$c['qtd'] ?></span>
+        <div class="cat-bars">
+          <?php foreach ($por_categoria as $c):
+            $pct_c = $total_cat > 0 ? round(((int)$c['qtd'] / $total_cat) * 100) : 0;
+          ?>
+            <div class="cat-bar-row">
+              <div class="cat-bar-row__top">
+                <span class="cat-bar-row__name">
+                  <i class="legend__dot" style="background: <?= e($c['_cor']) ?>"></i>
+                  <span class="truncate-1"><?= e($c['nome']) ?></span>
+                </span>
+                <span class="cat-bar-row__val"><?= (int)$c['qtd'] ?> <span class="muted" style="font-weight:400">(<?= $pct_c ?>%)</span></span>
+              </div>
+              <div class="cat-bar-row__track">
+                <div class="cat-bar-row__fill" style="width: <?= $pct_c ?>%; background: <?= e($c['_cor']) ?>"></div>
+              </div>
             </div>
           <?php endforeach; ?>
         </div>
@@ -284,7 +289,7 @@ $meses = ['', 'JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OU
       <div class="card__head">
         <div>
           <div class="card__title">Atividade recente</div>
-          <div class="card__sub">Histórico de ações no painel</div>
+          <div class="card__sub"><?= can('auditoria.ver') ? 'Histórico de ações no painel' : 'Suas últimas ações no painel' ?></div>
         </div>
       </div>
       <?php if (empty($atividades)): ?>
@@ -292,7 +297,7 @@ $meses = ['', 'JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OU
       <?php else: ?>
         <div class="timeline">
           <?php foreach ($atividades as $at): ?>
-            <?php $rot = $rotulos[$at['acao']] ?? [ucfirst(str_replace('_', ' ', (string)$at['acao'])), 'info']; ?>
+            <?php $rot = $rotulos[$at['acao']] ?? [farol_rotulo_acao((string)$at['acao']), 'info']; ?>
             <div class="timeline__item">
               <div class="timeline__dot"><?= ui_icon($rot[1], 'ic--sm') ?></div>
               <div class="grow">

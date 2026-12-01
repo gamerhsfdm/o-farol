@@ -32,31 +32,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_lote']) && $pdo)
         if (empty($ids)) {
             $erro = "Nenhuma notícia foi selecionada para a ação em lote.";
         } else {
-            $placeholders = implode(',', array_fill(0, count($ids), '?'));
             try {
-                if ($acao_lote === 'publicar') {
-                    $stmtB = $pdo->prepare("UPDATE noticias SET status = 'publicado', publicado_em = COALESCE(publicado_em, NOW()), atualizado_em = NOW() WHERE id IN ($placeholders)");
-                    $stmtB->execute($ids);
-                    $mensagem = count($ids) . " notícia(s) publicada(s) com sucesso!";
-                } elseif ($acao_lote === 'revisao') {
-                    $stmtB = $pdo->prepare("UPDATE noticias SET status = 'revisao', atualizado_em = NOW() WHERE id IN ($placeholders)");
-                    $stmtB->execute($ids);
-                    $mensagem = count($ids) . " notícia(s) enviada(s) para revisão!";
-                } elseif ($acao_lote === 'aprovado') {
-                    $stmtB = $pdo->prepare("UPDATE noticias SET status = 'aprovado', atualizado_em = NOW() WHERE id IN ($placeholders)");
-                    $stmtB->execute($ids);
-                    $mensagem = count($ids) . " notícia(s) marcada(s) como aprovada(s)!";
-                } elseif ($acao_lote === 'arquivar') {
-                    $stmtB = $pdo->prepare("UPDATE noticias SET status = 'arquivado', atualizado_em = NOW() WHERE id IN ($placeholders)");
-                    $stmtB->execute($ids);
-                    $mensagem = count($ids) . " notícia(s) arquivada(s)!";
-                } elseif ($acao_lote === 'excluir') {
-                    $stmtB = $pdo->prepare("DELETE FROM noticias WHERE id IN ($placeholders)");
-                    $stmtB->execute($ids);
-                    $mensagem = count($ids) . " notícia(s) excluída(s) permanentemente!";
+                $mapa_status = ['publicar' => 'publicado', 'revisao' => 'revisao', 'aprovado' => 'aprovado', 'arquivar' => 'arquivado'];
+                if ($acao_lote === 'excluir') {
+                    if (!can('noticias.excluir')) {
+                        $erro = "Seu papel não permite excluir matérias.";
+                    } else {
+                        $ok = 0;
+                        foreach ($ids as $idLote) {
+                            $pdo->prepare("DELETE FROM noticias WHERE id = ?")->execute([$idLote]);
+                            log_audit('excluir_noticia', 'noticias', (int)$idLote, "Reportagem #{$idLote} excluída (lote)");
+                            $ok++;
+                        }
+                        $mensagem = "{$ok} notícia(s) excluída(s) permanentemente!";
+                    }
+                } elseif (isset($mapa_status[$acao_lote])) {
+                    // Cada matéria passa pelas regras de permissão e pelo checklist de publicação
+                    $ok = 0;
+                    $falhas = [];
+                    foreach ($ids as $idLote) {
+                        $res = farol_mudar_status($pdo, (int)$idLote, $mapa_status[$acao_lote], false);
+                        if ($res['ok']) {
+                            $ok++;
+                        } else {
+                            $falhas[] = "#{$idLote}: " . ($res['erro'] ?? 'não foi possível alterar');
+                        }
+                    }
+                    if ($ok > 0) {
+                        $mensagem = "{$ok} notícia(s) atualizada(s) para " . mb_strtolower(farol_rotulo_status($mapa_status[$acao_lote])) . ".";
+                    }
+                    if ($falhas) {
+                        $erro = count($falhas) . " não foram alteradas — " . implode(' | ', array_slice($falhas, 0, 3)) . (count($falhas) > 3 ? ' …' : '');
+                    }
                 }
             } catch (Exception $e) {
-                $erro = "Erro ao executar ação em lote: " . $e->getMessage();
+                $erro = farol_erro_seguro($e, "Não foi possível executar a ação em lote.");
             }
         }
     }
@@ -69,12 +79,16 @@ if (isset($_GET['deletar_id']) && $pdo) {
     } else {
         try {
             $delId = (int)$_GET['deletar_id'];
-            $stmtD = $pdo->prepare("DELETE FROM noticias WHERE id = ?");
-            $stmtD->execute([$delId]);
-            log_audit('excluir_noticia', 'noticias', $delId, "Reportagem #{$delId} excluída");
-            $mensagem = "Reportagem excluída com sucesso!";
+            if (!can('noticias.excluir')) {
+                $erro = "Seu papel não permite excluir matérias.";
+            } else {
+                $stmtD = $pdo->prepare("DELETE FROM noticias WHERE id = ?");
+                $stmtD->execute([$delId]);
+                log_audit('excluir_noticia', 'noticias', $delId, "Reportagem #{$delId} excluída");
+                $mensagem = "Reportagem excluída com sucesso!";
+            }
         } catch (Exception $e) {
-            $erro = "Não foi possível excluir a reportagem: " . $e->getMessage();
+            $erro = farol_erro_seguro($e, "Não foi possível excluir a reportagem.");
         }
     }
 }
@@ -83,7 +97,12 @@ if (isset($_GET['deletar_id']) && $pdo) {
 $counts = ['todas' => 0, 'publicadas' => 0, 'rascunhos' => 0, 'revisao' => 0, 'aprovadas' => 0, 'agendadas' => 0, 'arquivadas' => 0];
 if ($pdo) {
     try {
-        $stmtTot = $pdo->query("SELECT status, COUNT(*) as qtd FROM noticias GROUP BY status");
+        if (can('noticias.ver_todas')) {
+            $stmtTot = $pdo->query("SELECT status, COUNT(*) as qtd FROM noticias GROUP BY status");
+        } else {
+            $stmtTot = $pdo->prepare("SELECT status, COUNT(*) as qtd FROM noticias WHERE criado_por = ? GROUP BY status");
+            $stmtTot->execute([user_id()]);
+        }
         $bdCounts = $stmtTot->fetchAll();
         $totalAll = 0;
         foreach ($bdCounts as $bc) {
@@ -99,7 +118,7 @@ if ($pdo) {
         }
         $counts['todas'] = $totalAll;
     } catch (Exception $e) {
-        $erro_carga = $erro_carga ?: $e->getMessage();
+        $erro_carga = $erro_carga ?: farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');
     }
 }
 
@@ -109,7 +128,7 @@ if ($pdo) {
     try {
         $cats_filtro = $pdo->query("SELECT id, nome FROM categorias ORDER BY nome ASC")->fetchAll();
     } catch (Exception $e) {
-        $erro_carga = $erro_carga ?: $e->getMessage();
+        $erro_carga = $erro_carga ?: farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');
     }
 }
 
@@ -122,6 +141,10 @@ if ($pdo) {
     try {
         $where = "1=1";
         $params = [];
+        if (!can('noticias.ver_todas')) {
+            $where .= " AND n.criado_por = ?";
+            $params[] = user_id();
+        }
         if ($status_filter === 'publicadas') $where .= " AND n.status = 'publicado'";
         elseif ($status_filter === 'rascunhos') $where .= " AND n.status = 'rascunho'";
         elseif ($status_filter === 'revisao') $where .= " AND n.status = 'revisao'";
@@ -191,7 +214,7 @@ if ($pdo) {
             ];
         }
     } catch (Exception $e) {
-        $erro_carga = $erro_carga ?: $e->getMessage();
+        $erro_carga = $erro_carga ?: farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');
     }
 }
 
@@ -260,16 +283,16 @@ $qs_base = ['q' => $search_query, 'categoria' => $categoria_filter ?: '', 'autor
   <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>">
 
   <!-- Barra de Ações em Lote (Sticky/Visível ao selecionar) -->
-  <div id="barra-acoes-lote" class="card" style="display:none;background:#f8fafc;border:1px solid #cbd5e1;padding:10px 16px;margin-bottom:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
-    <div style="font-weight:600;font-size:13px">
+  <div id="barra-acoes-lote" class="bulk-bar">
+    <div class="bulk-bar__count">
       <span id="contador-selecionados">0</span> matéria(s) selecionada(s)
     </div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap">
-      <button type="submit" name="acao_lote" value="publicar" class="btn btn--sm btn--primary">Publicar selecionadas</button>
+    <div class="bulk-bar__actions">
+      <?php if (can('noticias.publicar')): ?><button type="submit" name="acao_lote" value="publicar" class="btn btn--sm btn--primary">Publicar selecionadas</button><?php endif; ?>
       <button type="submit" name="acao_lote" value="revisao" class="btn btn--sm">Enviar p/ revisão</button>
-      <button type="submit" name="acao_lote" value="aprovado" class="btn btn--sm">Aprovar</button>
-      <button type="submit" name="acao_lote" value="arquivar" class="btn btn--sm">Arquivar</button>
-      <button type="submit" name="acao_lote" value="excluir" class="btn btn--sm btn--danger" onclick="return confirm('Deseja excluir permanentemente todas as matérias selecionadas?')">Excluir</button>
+      <?php if (can('noticias.aprovar')): ?><button type="submit" name="acao_lote" value="aprovado" class="btn btn--sm">Aprovar</button><?php endif; ?>
+      <?php if (can('noticias.arquivar')): ?><button type="submit" name="acao_lote" value="arquivar" class="btn btn--sm">Arquivar</button><?php endif; ?>
+      <?php if (can('noticias.excluir')): ?><button type="submit" name="acao_lote" value="excluir" class="btn btn--sm btn--danger" onclick="return confirm('Deseja excluir permanentemente todas as matérias selecionadas?')">Excluir</button><?php endif; ?>
     </div>
   </div>
 
@@ -307,15 +330,15 @@ $qs_base = ['q' => $search_query, 'categoria' => $categoria_filter ?: '', 'autor
                 <td>
                   <div class="cell">
                     <?php if (!empty($item['foto'])): ?>
-                      <img src="<?= BASE_URL ?>/<?= e((string)$item['foto']) ?>" alt="" class="thumb" loading="lazy" style="width:48px;height:48px;border-radius:4px;object-fit:cover">
+                      <img src="<?= BASE_URL ?>/<?= e((string)$item['foto']) ?>" alt="" class="thumb" loading="lazy">
                     <?php else: ?>
-                      <div class="thumb" style="width:48px;height:48px;border-radius:4px;background:var(--surface-2);display:flex;align-items:center;justify-content:center;color:var(--text-muted)">
+                      <div class="thumb">
                         <?= ui_icon('image', 'ic--sm') ?>
                       </div>
                     <?php endif; ?>
                     <div style="min-width:0">
-                      <a href="<?= BASE_URL ?>/admin/editor.php?id=<?= (int)$item['id'] ?>" class="cell__title clamp-2" style="font-weight:600"><?= e($item['titulo']) ?></a>
-                      <div class="cell__meta truncate-1" style="font-size:11.5px;color:var(--text-muted)">/noticia/<?= e($item['slug']) ?></div>
+                      <a href="<?= BASE_URL ?>/admin/editor.php?id=<?= (int)$item['id'] ?>" class="cell__title clamp-2"><?= e($item['titulo']) ?></a>
+                      <div class="cell__meta truncate-1">/noticia/<?= e($item['slug']) ?></div>
                     </div>
                   </div>
                 </td>
@@ -326,10 +349,10 @@ $qs_base = ['q' => $search_query, 'categoria' => $categoria_filter ?: '', 'autor
                 <td><?= ui_news_status($item['status']) ?></td>
                 <td class="t-nowrap">
                   <?php if (empty($item['pendencias'])): ?>
-                    <span style="color:#10b981;font-size:11.5px;font-weight:600">✓ Completa</span>
+                    <span class="badge badge--ok badge--plain">Completa</span>
                   <?php else: ?>
-                    <span title="<?= e(implode(', ', $item['pendencias'])) ?>" style="display:inline-block;padding:2px 6px;border-radius:4px;background:#fef2f2;color:#b91c1c;font-size:11px;font-weight:600">
-                      ⚠️ <?= count($item['pendencias']) ?> pendência(s)
+                    <span class="badge badge--bad" title="<?= e(implode(', ', $item['pendencias'])) ?>">
+                      <?= count($item['pendencias']) ?> pendência<?= count($item['pendencias']) === 1 ? '' : 's' ?>
                     </span>
                   <?php endif; ?>
                 </td>
@@ -344,9 +367,11 @@ $qs_base = ['q' => $search_query, 'categoria' => $categoria_filter ?: '', 'autor
                     <?php if ($item['status'] === 'publicado'): ?>
                       <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode((string)$item['slug']) ?>" target="_blank" rel="noopener" class="icon-btn icon-btn--sm" title="Ver no portal público" aria-label="Ver no site"><?= ui_icon('external') ?></a>
                     <?php endif; ?>
+                    <?php if (can('noticias.excluir')): ?>
                     <a href="?deletar_id=<?= (int)$item['id'] ?>&csrf_token=<?= csrf_token() ?>" class="icon-btn icon-btn--sm icon-btn--danger" title="Excluir" aria-label="Excluir"
                        data-confirm="Esta reportagem será excluída permanentemente. Essa ação não pode ser desfeita."
                        data-confirm-title="Excluir notícia?" data-confirm-ok="Excluir"><?= ui_icon('trash') ?></a>
+                    <?php endif; ?>
                   </span>
                 </td>
               </tr>

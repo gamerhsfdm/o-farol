@@ -34,6 +34,16 @@ if ($action === 'release') {
     exit;
 }
 
+// Permissão: só quem pode editar a matéria pode salvá-la ou reservar o bloqueio de edição
+if ($noticia_id > 0) {
+    $stPerm = $pdo->prepare("SELECT criado_por, status FROM noticias WHERE id = ?");
+    $stPerm->execute([$noticia_id]);
+    $rowPerm = $stPerm->fetch();
+    if (!$rowPerm || !can_edit_noticia($rowPerm)) {
+        negar_acesso(true, 'Você não tem permissão para editar esta matéria.');
+    }
+}
+
 // 2. Heartbeat: verifica se outro usuário está editando e renova o lock
 if ($action === 'heartbeat') {
     if ($noticia_id > 0) {
@@ -120,7 +130,7 @@ if ($action === 'autosave') {
             exit;
         }
     } catch (Exception $e) {
-        echo json_encode(['sucesso' => false, 'erro' => $e->getMessage()]);
+        echo json_encode(['sucesso' => false, 'erro' => farol_erro_seguro($e, 'Falha interna. Tente novamente.')]);
         exit;
     }
 }

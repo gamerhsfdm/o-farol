@@ -6,6 +6,15 @@
 declare(strict_types=1);
 
 if (session_status() === PHP_SESSION_NONE) {
+    $farol_https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+    ini_set('session.use_strict_mode', '1');
+    session_set_cookie_params([
+        'lifetime' => 0,
+        'path'     => '/',
+        'httponly' => true,
+        'samesite' => 'Lax',
+        'secure'   => $farol_https,
+    ]);
     session_start();
 }
 
@@ -190,11 +199,13 @@ function require_login(array $allowed_roles = []): void {
         exit;
     }
 
+    // Expira por inatividade e confere no banco se a conta segue ativa (e com o mesmo papel)
+    farol_revalidar_sessao();
+
     if (!empty($allowed_roles)) {
-        $role = $_SESSION['usuario_papel'] ?? 'colaborador';
+        $role = user_role();
         if (!in_array($role, $allowed_roles, true) && $role !== 'admin') {
-            http_response_code(403);
-            die("Acesso Negado: Permissão insuficiente para acessar este recurso.");
+            negar_acesso();
         }
     }
 }
@@ -208,9 +219,9 @@ function log_audit(string $acao, ?string $tabela = null, ?int $registro_id = nul
 
     try {
         $usuario_id = $_SESSION['usuario_id'] ?? null;
-        $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+        $ip = client_ip();
         $stmt = $pdo->prepare("INSERT INTO logs_auditoria (usuario_id, acao, tabela_afetada, registro_id, detalhes, ip) VALUES (?, ?, ?, ?, ?, ?)");
-        $stmt->execute([$usuario_id, $acao, $tabela, $registro_id, $detalhes, $ip]);
+        $stmt->execute([$usuario_id, $acao, $tabela, $registro_id, $detalhes !== null ? mb_substr($detalhes, 0, 1000) : null, $ip]);
     } catch (Exception $e) {
         // Silencioso
     }
@@ -347,3 +358,19 @@ function sanitize_html_content(?string $html): string {
 
     return '';
 }
+
+// Módulos do sistema (permissões, segurança, estrutura do banco, checklist, workflow e analytics)
+require_once __DIR__ . '/security.php';
+require_once __DIR__ . '/permissions.php';
+require_once __DIR__ . '/schema.php';
+require_once __DIR__ . '/checklist.php';
+require_once __DIR__ . '/workflow.php';
+require_once __DIR__ . '/analytics.php';
+require_once __DIR__ . '/auditoria.php';
+require_once __DIR__ . '/backup-lib.php';
+require_once __DIR__ . '/midia.php';
+require_once __DIR__ . '/crud.php';
+require_once __DIR__ . '/qualidade.php';
+require_once __DIR__ . '/ia.php';
+
+farol_cabecalhos_seguranca();

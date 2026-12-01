@@ -39,5 +39,5 @@ try {
         echo json_encode(['disponivel' => true]);
     }
 } catch (Exception $e) {
-    echo json_encode(['disponivel' => true, 'erro' => $e->getMessage()]);
+    echo json_encode(['disponivel' => true, 'erro' => farol_erro_seguro($e, 'Falha interna. Tente novamente.')]);
 }

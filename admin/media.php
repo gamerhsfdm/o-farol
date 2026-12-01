@@ -13,58 +13,69 @@ $mensagem = '';
 $erro = '';
 $erro_carga = '';
 
-// Diretório de uploads real
-$uploadDir = __DIR__ . '/../uploads/media/';
-if (!is_dir($uploadDir)) {
-    @mkdir($uploadDir, 0755, true);
-}
-
-// 1. Processar Upload Real de Arquivo
+// 1. Upload de arquivo (validação, extensão pelo tipo real e registro na biblioteca)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['arquivo_upload'])) {
     if (!verify_csrf($_POST['csrf_token'] ?? '')) {
         $erro = "Sessão inválida ou expirada. Tente novamente.";
+    } elseif (!$pdo) {
+        $erro = "Banco de dados inacessível.";
     } else {
-        $file = $_FILES['arquivo_upload'];
-        if ($file['error'] === UPLOAD_ERR_OK) {
-            $allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-            $finfo = finfo_open(FILEINFO_MIME_TYPE);
-            $mime = finfo_file($finfo, $file['tmp_name']);
-            finfo_close($finfo);
-
-            if (in_array($mime, $allowedTypes, true)) {
-                $ext = pathinfo($file['name'], PATHINFO_EXTENSION);
-                $novoNome = 'farol_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
-                $destino = $uploadDir . $novoNome;
-                $caminhoRelativo = 'uploads/media/' . $novoNome;
-
-                if (move_uploaded_file($file['tmp_name'], $destino)) {
-                    $tamanho = (int)$file['size'];
-                    $alt = trim($_POST['alt_text'] ?? pathinfo($file['name'], PATHINFO_FILENAME));
-                    $legenda = trim($_POST['legenda'] ?? '');
-                    $credito = trim($_POST['credito'] ?? 'Redação O Farol');
-                    $usuarioId = $_SESSION['usuario_id'] ?? null;
-
-                    if ($pdo) {
-                        try {
-                            $stmt = $pdo->prepare("INSERT INTO media_library (nome_arquivo, caminho, tipo_mime, tamanho_bytes, alt_text, legenda, credito, criado_por, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())");
-                            $stmt->execute([$file['name'], $caminhoRelativo, $mime, $tamanho, $alt, $legenda, $credito, $usuarioId]);
-                            $novoId = (int)$pdo->lastInsertId();
-                            log_audit('upload_media', 'media_library', $novoId, "Arquivo '{$file['name']}' enviado para a biblioteca");
-                            $mensagem = "Arquivo '{$file['name']}' enviado com sucesso para a biblioteca!";
-                        } catch (Exception $e) {
-                            $erro = "Erro ao registrar mídia no banco: " . $e->getMessage();
-                        }
-                    } else {
-                        $mensagem = "Arquivo salvo na pasta de uploads com sucesso!";
-                    }
-                } else {
-                    $erro = "Falha ao mover arquivo enviado para o servidor.";
-                }
-            } else {
-                $erro = "Formato de arquivo não suportado. Por favor, envie JPG, PNG ou WebP.";
+        $alt_up = trim((string)($_POST['alt_text'] ?? ''));
+        $cred_up = trim((string)($_POST['credito'] ?? 'Redação O Farol'));
+        $res_up = farol_upload_imagem($_FILES['arquivo_upload'], $pdo, $alt_up, $cred_up);
+        if ($res_up['ok']) {
+            $leg_up = trim((string)($_POST['legenda'] ?? ''));
+            if ($leg_up !== '') {
+                try { $pdo->prepare("UPDATE media_library SET legenda = ? WHERE caminho = ?")->execute([$leg_up, $res_up['caminho']]); } catch (Exception $e) {}
             }
+            $mensagem = "Imagem enviada com sucesso para a biblioteca!";
         } else {
-            $erro = "Erro no upload do arquivo. Código: " . $file['error'];
+            $erro = $res_up['erro'] ?? 'Não foi possível enviar a imagem.';
+        }
+    }
+}
+
+// 1b. Otimização e limpeza (somente equipe de edição)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_midia'])) {
+    $acao_m = (string)$_POST['acao_midia'];
+    if (!verify_csrf($_POST['csrf_token'] ?? '')) {
+        $erro = "Sessão inválida ou expirada. Tente novamente.";
+    } elseif (!can('media.excluir')) {
+        negar_acesso();
+    } elseif ($pdo) {
+        try {
+            if ($acao_m === 'webp') {
+                $r = farol_midia_converter_webp($pdo, (int)($_POST['midia_id'] ?? 0));
+                if ($r['ok']) {
+                    $mensagem = "Imagem convertida para WebP: de " . ui_bytes((int)$r['antes']) . " para " . ui_bytes((int)$r['depois']) . ".";
+                } else {
+                    $erro = $r['erro'] ?? 'Não foi possível converter a imagem.';
+                }
+            } elseif ($acao_m === 'webp_todas') {
+                @set_time_limit(300);
+                $ids = $pdo->query("SELECT id FROM media_library WHERE tipo_mime IN ('image/jpeg','image/png') ORDER BY tamanho_bytes DESC LIMIT 25")->fetchAll(PDO::FETCH_COLUMN);
+                $ok_n = 0; $economia = 0; $falhas = 0;
+                foreach ($ids as $idm) {
+                    $r = farol_midia_converter_webp($pdo, (int)$idm);
+                    if ($r['ok']) { $ok_n++; $economia += (int)$r['antes'] - (int)$r['depois']; } else { $falhas++; }
+                }
+                $mensagem = "{$ok_n} imagem(ns) otimizada(s), economizando " . ui_bytes($economia) . "." . ($falhas ? " {$falhas} foram mantidas como estavam (sem ganho ou erro)." : '');
+            } elseif ($acao_m === 'excluir') {
+                $r = farol_midia_excluir($pdo, (int)($_POST['midia_id'] ?? 0));
+                if ($r['ok']) { $mensagem = "Imagem excluída da biblioteca."; } else { $erro = $r['erro'] ?? 'Não foi possível excluir.'; }
+            } elseif ($acao_m === 'excluir_nao_usadas') {
+                $mapa_x = farol_midia_mapa_uso($pdo);
+                $apagadas = 0;
+                foreach ($pdo->query("SELECT id, caminho FROM media_library")->fetchAll() as $mx) {
+                    if (($mapa_x[farol_midia_norm((string)$mx['caminho'])] ?? 0) === 0) {
+                        $r = farol_midia_excluir($pdo, (int)$mx['id']);
+                        if ($r['ok']) { $apagadas++; }
+                    }
+                }
+                $mensagem = "{$apagadas} imagem(ns) sem uso foram excluídas.";
+            }
+        } catch (Exception $e) {
+            $erro = farol_erro_seguro($e, 'Não foi possível concluir a operação com a imagem.');
         }
     }
 }
@@ -86,7 +97,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['atualizar_metadados']
                 log_audit('editar_media', 'media_library', $midiaId, "Metadados de mídia #{$midiaId} atualizados");
                 $mensagem = "Metadados do arquivo atualizados com sucesso!";
             } catch (Exception $e) {
-                $erro = "Erro ao atualizar metadados: " . $e->getMessage();
+                $erro = farol_erro_seguro($e, "Erro ao atualizar metadados.");
             }
         } else {
             $mensagem = "Metadados atualizados com sucesso!";
@@ -97,7 +108,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['atualizar_metadados']
 // 3. Consulta Acervo do Banco
 $busca = trim($_GET['q'] ?? '');
 $filtro_tipo = $_GET['tipo'] ?? '';
+$filtro_uso = in_array($_GET['uso'] ?? '', ['sim', 'nao'], true) ? $_GET['uso'] : '';
+$filtro_alt = ($_GET['alt'] ?? '') === 'faltando' ? 'faltando' : '';
 $fotos = [];
+$mapa_uso = [];
+$resumo_m = ['total' => 0, 'nao_usadas' => 0, 'bytes_nao_usadas' => 0, 'sem_alt' => 0, 'convertiveis' => 0, 'bytes' => 0];
+$pode_otimizar = can('media.excluir');
 
 if ($pdo) {
     try {
@@ -122,8 +138,25 @@ if ($pdo) {
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
         $bdFotos = $stmt->fetchAll();
+        $mapa_uso = farol_midia_mapa_uso($pdo);
+
+        // Resumo da biblioteca inteira (independe dos filtros)
+        foreach ($pdo->query("SELECT caminho, tamanho_bytes, tipo_mime, alt_text FROM media_library")->fetchAll() as $rm) {
+            $resumo_m['total']++;
+            $resumo_m['bytes'] += (int)$rm['tamanho_bytes'];
+            if (($mapa_uso[farol_midia_norm((string)$rm['caminho'])] ?? 0) === 0) {
+                $resumo_m['nao_usadas']++;
+                $resumo_m['bytes_nao_usadas'] += (int)$rm['tamanho_bytes'];
+            }
+            if (trim((string)$rm['alt_text']) === '') { $resumo_m['sem_alt']++; }
+            if (in_array($rm['tipo_mime'], ['image/jpeg', 'image/png'], true)) { $resumo_m['convertiveis']++; }
+        }
 
         foreach ($bdFotos as $bf) {
+            $usos_n = (int)($mapa_uso[farol_midia_norm((string)$bf['caminho'])] ?? 0);
+            if ($filtro_uso === 'sim' && $usos_n === 0) { continue; }
+            if ($filtro_uso === 'nao' && $usos_n > 0) { continue; }
+            if ($filtro_alt === 'faltando' && trim((string)$bf['alt_text']) !== '') { continue; }
             $arquivoFisico = __DIR__ . '/../' . $bf['caminho'];
             $dim = is_file($arquivoFisico) ? @getimagesize($arquivoFisico) : false;
             $fotos[] = [
@@ -137,22 +170,46 @@ if ($pdo) {
                 'credito' => $bf['credito'] ?? '',
                 'dimensoes' => $dim ? ($dim[0] . ' × ' . $dim[1] . ' px') : '—',
                 'data' => ui_date($bf['criado_em'] ?? null, false),
-                'autor' => $bf['autor_nome'] ?? 'Não informado'
+                'autor' => $bf['autor_nome'] ?? 'Não informado',
+                'usos' => $usos_n,
+                'mime' => $bf['tipo_mime']
             ];
         }
     } catch (Exception $e) {
-        $erro_carga = $e->getMessage();
+        $erro_carga = farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');
     }
 }
 
 $foto_selecionada = $fotos[0] ?? null;
 ?>
 
-<?= ui_page_header('Biblioteca de mídia', 'Organize imagens, capas e arquivos editoriais.',
+<?= ui_page_header('Biblioteca de mídia', 'Organize imagens, capas e arquivos editoriais, veja onde cada imagem é usada e mantenha o site leve.',
     '<button type="button" class="btn btn--primary" data-modal-open="modal-upload-midia">' . ui_icon('upload') . ' Enviar arquivos</button>') ?>
 
 <?= ui_alerts($mensagem, $erro) ?>
 <?php if ($erro_carga !== ''): ?><?= ui_load_error($erro_carga) ?><?php endif; ?>
+
+<div class="card card--flush" style="margin-bottom:16px">
+  <div class="kpi-strip">
+    <div class="kpi-cell"><div class="kpi-cell__top"><span>Imagens</span><?= ui_icon('image', 'ic--sm') ?></div><div class="kpi-cell__val"><?= (int)$resumo_m['total'] ?></div><div class="kpi-cell__meta"><?= e(ui_bytes((int)$resumo_m['bytes'])) ?> no total</div></div>
+    <div class="kpi-cell"><div class="kpi-cell__top"><span>Sem uso no site</span><?= ui_icon('trash', 'ic--sm') ?></div><div class="kpi-cell__val"><?= (int)$resumo_m['nao_usadas'] ?></div><div class="kpi-cell__meta"><?= e(ui_bytes((int)$resumo_m['bytes_nao_usadas'])) ?> liberáveis · <a href="?uso=nao">ver</a></div></div>
+    <div class="kpi-cell"><div class="kpi-cell__top"><span>Sem texto alternativo</span><?= ui_icon('alert', 'ic--sm') ?></div><div class="kpi-cell__val"><?= (int)$resumo_m['sem_alt'] ?></div><div class="kpi-cell__meta">acessibilidade · <a href="?alt=faltando">ver</a></div></div>
+    <div class="kpi-cell"><div class="kpi-cell__top"><span>Otimizáveis (WebP)</span><?= ui_icon('download', 'ic--sm') ?></div><div class="kpi-cell__val"><?= (int)$resumo_m['convertiveis'] ?></div><div class="kpi-cell__meta">JPG/PNG que podem ficar menores</div></div>
+  </div>
+  <?php if ($pode_otimizar): ?>
+  <div class="card__foot" style="gap:8px;flex-wrap:wrap">
+    <form method="POST" style="display:inline" onsubmit="return confirm('Converter até 25 imagens JPG/PNG (as maiores primeiro) para WebP? Os links no site são atualizados automaticamente.');">
+      <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>"><input type="hidden" name="acao_midia" value="webp_todas">
+      <button type="submit" class="btn btn--sm" <?= farol_midia_pode_webp() && $resumo_m['convertiveis'] > 0 ? '' : 'disabled' ?>><?= ui_icon('download', 'ic--sm') ?> Otimizar imagens para WebP</button>
+    </form>
+    <form method="POST" style="display:inline" onsubmit="return confirm('Excluir definitivamente todas as imagens que não estão sendo usadas no site?');">
+      <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>"><input type="hidden" name="acao_midia" value="excluir_nao_usadas">
+      <button type="submit" class="btn btn--sm btn--danger" <?= $resumo_m['nao_usadas'] > 0 ? '' : 'disabled' ?>><?= ui_icon('trash', 'ic--sm') ?> Excluir imagens sem uso</button>
+    </form>
+    <?php if (!farol_midia_pode_webp()): ?><span class="muted text-xs">Este servidor não tem suporte a WebP na extensão GD.</span><?php endif; ?>
+  </div>
+  <?php endif; ?>
+</div>
 
 <form method="GET" action="" class="card toolbar">
   <div class="input-icon">
@@ -165,14 +222,23 @@ $foto_selecionada = $fotos[0] ?? null;
       <option value="jpg" <?= $filtro_tipo === 'jpg' ? 'selected' : '' ?>>Imagens JPG/PNG</option>
       <option value="webp" <?= $filtro_tipo === 'webp' ? 'selected' : '' ?>>Imagens WebP</option>
     </select>
+    <select name="uso" onchange="this.form.submit()" class="select" aria-label="Filtrar por uso">
+      <option value="">Em uso ou não</option>
+      <option value="sim" <?= $filtro_uso === 'sim' ? 'selected' : '' ?>>Em uso no site</option>
+      <option value="nao" <?= $filtro_uso === 'nao' ? 'selected' : '' ?>>Sem uso</option>
+    </select>
+    <select name="alt" onchange="this.form.submit()" class="select" aria-label="Filtrar por texto alternativo">
+      <option value="">Com ou sem alt</option>
+      <option value="faltando" <?= $filtro_alt === 'faltando' ? 'selected' : '' ?>>Sem texto alternativo</option>
+    </select>
     <button type="submit" class="btn btn--primary"><?= ui_icon('filter', 'ic--sm') ?> Filtrar</button>
-    <?php if ($busca !== '' || $filtro_tipo !== ''): ?><a href="<?= BASE_URL ?>/admin/media.php" class="btn btn--ghost">Limpar</a><?php endif; ?>
+    <?php if ($busca !== '' || $filtro_tipo !== '' || $filtro_uso !== '' || $filtro_alt !== ''): ?><a href="<?= BASE_URL ?>/admin/media.php" class="btn btn--ghost">Limpar</a><?php endif; ?>
   </div>
 </form>
 
 <?php if (empty($fotos)): ?>
   <div class="card">
-    <?php if ($busca !== '' || $filtro_tipo !== ''): ?>
+    <?php if ($busca !== '' || $filtro_tipo !== '' || $filtro_uso !== '' || $filtro_alt !== ''): ?>
       <?= ui_empty('search', 'Nenhum arquivo encontrado', 'Nenhum arquivo corresponde à busca. Tente outros termos ou limpe os filtros.') ?>
     <?php else: ?>
       <?= ui_empty('image', 'A biblioteca está vazia', 'Envie imagens para usá-las como capas e ilustrações das reportagens.',
@@ -186,7 +252,7 @@ $foto_selecionada = $fotos[0] ?? null;
         <button type="button" class="media-item <?= $idx === 0 ? 'is-selected' : '' ?>" data-foto="<?= e((string)json_encode($f, JSON_UNESCAPED_UNICODE)) ?>" id="foto-card-<?= (int)$f['id'] ?>" aria-label="Selecionar <?= e($f['nome']) ?>">
           <img src="<?= BASE_URL ?>/<?= e($f['url']) ?>" alt="<?= e($f['alt']) ?>" class="media-item__img" loading="lazy">
           <div class="media-item__name truncate-1"><?= e($f['nome']) ?></div>
-          <div class="media-item__meta"><?= e($f['tipo']) ?> · <?= e($f['tamanho']) ?></div>
+          <div class="media-item__meta"><?= e($f['tipo']) ?> · <?= e($f['tamanho']) ?> · <?= (int)$f['usos'] > 0 ? 'em uso' : '<strong>sem uso</strong>' ?><?= trim((string)$f['alt']) === '' ? ' · sem alt' : '' ?></div>
         </button>
       <?php endforeach; ?>
     </div>
@@ -224,6 +290,24 @@ $foto_selecionada = $fotos[0] ?? null;
           <div><span>Enviado por</span><span id="detalhe-autor"><?= e($foto_selecionada['autor']) ?></span></div>
         </dl>
         <button type="button" class="btn btn--block" id="btn-copiar-url" data-copy="<?= e(BASE_URL . '/' . $foto_selecionada['url']) ?>"><?= ui_icon('copy', 'ic--sm') ?> Copiar URL da imagem</button>
+
+        <div id="detalhe-usos-box" style="border-top:1px solid var(--line);padding-top:12px">
+          <div class="strong text-sm" style="margin-bottom:6px">Onde é usada</div>
+          <div id="detalhe-usos" class="text-sm muted">Carregando…</div>
+        </div>
+
+        <?php if ($pode_otimizar): ?>
+        <div class="stack stack--sm" style="border-top:1px solid var(--line);padding-top:12px">
+          <form method="POST" id="form-webp">
+            <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>"><input type="hidden" name="acao_midia" value="webp"><input type="hidden" name="midia_id" class="js-midia-id" value="<?= (int)$foto_selecionada['id'] ?>">
+            <button type="submit" class="btn btn--block" id="btn-webp"><?= ui_icon('download', 'ic--sm') ?> Converter para WebP</button>
+          </form>
+          <form method="POST" id="form-excluir-midia" onsubmit="return confirm('Excluir esta imagem da biblioteca? Só é possível se ela não estiver em uso.');">
+            <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>"><input type="hidden" name="acao_midia" value="excluir"><input type="hidden" name="midia_id" class="js-midia-id" value="<?= (int)$foto_selecionada['id'] ?>">
+            <button type="submit" class="btn btn--block btn--danger" id="btn-excluir-midia"><?= ui_icon('trash', 'ic--sm') ?> Excluir imagem</button>
+          </form>
+        </div>
+        <?php endif; ?>
       </div>
     </aside>
   </div>
@@ -241,8 +325,8 @@ $foto_selecionada = $fotos[0] ?? null;
       <label class="dropzone" id="dropzone" style="cursor:pointer;display:block">
         <?= ui_icon('upload', 'ic--lg') ?>
         <div class="strong" style="margin-top:8px"><span class="link">Selecione uma imagem</span> ou arraste até aqui</div>
-        <div class="hint">JPG, PNG ou WebP (máx. 10 MB)</div>
-        <input type="file" name="arquivo_upload" id="arquivo-upload" required accept="image/jpeg,image/png,image/webp" class="sr-only-x">
+        <div class="hint">JPG, PNG, WebP ou GIF (máx. 8 MB)</div>
+        <input type="file" name="arquivo_upload" id="arquivo-upload" required accept="image/jpeg,image/png,image/webp,image/gif" class="sr-only-x">
         <div id="nome-arquivo-selecionado" class="strong text-sm" style="margin-top:8px"></div>
       </label>
       <div class="field">
@@ -269,6 +353,25 @@ $foto_selecionada = $fotos[0] ?? null;
 (function () {
   var base = '<?= BASE_URL ?>/';
   var grid = document.getElementById('media-grid');
+  var usosUrl = <?= json_encode(BASE_URL . '/admin/api-midia-usos.php?id=') ?>;
+  function esc(t) { var d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
+  function mostrarUsos(f) {
+    Array.prototype.forEach.call(document.querySelectorAll('.js-midia-id'), function (i) { i.value = f.id; });
+    var btnW = document.getElementById('btn-webp');
+    if (btnW) { btnW.disabled = (f.mime !== 'image/jpeg' && f.mime !== 'image/png'); }
+    var btnE = document.getElementById('btn-excluir-midia');
+    if (btnE) { btnE.disabled = (f.usos > 0); btnE.title = f.usos > 0 ? 'Remova a imagem dos locais onde é usada antes de excluir.' : ''; }
+    var box = document.getElementById('detalhe-usos');
+    box.textContent = 'Carregando…';
+    fetch(usosUrl + encodeURIComponent(f.id), { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d.usos || !d.usos.length) { box.innerHTML = '<span>Não está em uso: pode ser excluída com segurança.</span>'; return; }
+      box.innerHTML = '<ul style="margin:0;padding-left:16px;display:grid;gap:4px">' + d.usos.map(function (u) {
+        var t = esc(u.tipo) + ': ' + esc(u.titulo);
+        return '<li>' + (u.url ? '<a href="' + esc(u.url) + '">' + t + '</a>' : t) + '</li>';
+      }).join('') + '</ul>';
+    }).catch(function () { box.textContent = 'Não foi possível consultar os usos.'; });
+  }
+  <?php if ($foto_selecionada): ?>mostrarUsos(<?= json_encode($foto_selecionada, JSON_UNESCAPED_UNICODE) ?>);<?php endif; ?>
   if (grid) {
     grid.addEventListener('click', function (ev) {
       var card = ev.target.closest('.media-item');
@@ -285,6 +388,7 @@ $foto_selecionada = $fotos[0] ?? null;
       document.getElementById('detalhe-data').textContent = f.data || '—';
       document.getElementById('detalhe-autor').textContent = f.autor || '—';
       document.getElementById('btn-copiar-url').setAttribute('data-copy', base + f.url);
+      mostrarUsos(f);
       Array.prototype.forEach.call(grid.querySelectorAll('.media-item'), function (el) { el.classList.remove('is-selected'); });
       card.classList.add('is-selected');
       if (window.innerWidth < 1024) { document.getElementById('painel-detalhes-foto').scrollIntoView({ behavior: 'smooth', block: 'start' }); }

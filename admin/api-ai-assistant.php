@@ -12,6 +12,16 @@ require_once __DIR__ . '/ui.php';
 // Apenas usuários autenticados
 require_login();
 
+// Limite de uso por usuário (protege a cota da chave): 30 chamadas a cada 10 minutos
+$_SESSION['_ia_chamadas'] = array_values(array_filter((array)($_SESSION['_ia_chamadas'] ?? []), static fn($t) => $t > time() - 600));
+if (count($_SESSION['_ia_chamadas']) >= 30) {
+    http_response_code(429);
+    header('Content-Type: application/json; charset=UTF-8');
+    echo json_encode(['sucesso' => false, 'erro' => 'Muitas solicitações ao assistente. Aguarde alguns minutos.'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+$_SESSION['_ia_chamadas'][] = time();
+
 // Apenas POST com JSON
 header('Content-Type: application/json; charset=UTF-8');
 

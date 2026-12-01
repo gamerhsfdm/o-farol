@@ -51,123 +51,118 @@ require_once __DIR__ . '/includes/header.php';
 $total_paginas = ceil($total_noticias / $por_pagina);
 ?>
 
-<main id="conteudo-principal" class="container-farol py-8 site-listing site-category">
-  
-  <!-- CABEÇALHO DA SEÇÃO / EDITORIA -->
-  <header class="listing-masthead mb-8">
-    <div class="flex items-center gap-3 mb-2">
-      <span class="editorial-badge badge-crimson">Editoria</span>
-      <span class="text-xs text-[#64748b] font-medium"><?= $total_noticias ?> <?= $total_noticias === 1 ? 'publicação' : 'publicações' ?></span>
+<main id="conteudo-principal" class="container-farol site-listing site-category">
+
+  <!-- CABEÇALHO DA EDITORIA -->
+  <header class="listing-masthead">
+    <div class="listing-masthead__meta">
+      <span class="tag"><?= e($categoria['nome']) ?></span>
+      <span class="listing-masthead__count"><?= $total_noticias ?> <?= $total_noticias === 1 ? 'publicação' : 'publicações' ?></span>
     </div>
-    <h1 class="font-bold text-[#0f172a]">
-      <?= e($categoria['nome']) ?>
-    </h1>
+    <h1><?= e($categoria['nome']) ?></h1>
     <?php if (!empty($categoria['descricao'])): ?>
-      <p class="text-sm sm:text-base text-[#475569] mt-2.5 max-w-3xl leading-relaxed">
-        <?= e($categoria['descricao']) ?>
-      </p>
+      <p><?= e($categoria['descricao']) ?></p>
     <?php endif; ?>
   </header>
 
   <!-- GRADE DE NOTÍCIAS DA CATEGORIA -->
   <?php if (!empty($noticias)): ?>
     <?php
-      $lead_cat = ($pagina === 1 && count($noticias) > 1) ? array_shift($noticias) : null;
+      /* Separa o destaque principal das demais */
+      $lead_cat  = ($pagina === 1) ? array_shift($noticias) : null;
+      $rest_cats = $noticias;
     ?>
+
     <?php if ($lead_cat): ?>
-      <article class="listing-lead relative">
-        <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode($lead_cat['slug']) ?>" class="listing-lead__media block">
-          <?php if (!empty($lead_cat['imagem_capa'])): ?>
-            <img src="<?= BASE_URL ?>/<?= e($lead_cat['imagem_capa']) ?>" alt="<?= e($lead_cat['titulo']) ?>">
-          <?php else: ?>
-            <div class="w-full h-full bg-[#f0ebe1] flex items-center justify-center text-[#8a1c27] font-headline italic text-lg p-6 text-center">
-              <?= e($categoria['nome']) ?>
-            </div>
-          <?php endif; ?>
-        </a>
-        <div>
-          <?php if (!empty($lead_cat['chapeu'])): ?>
-            <span class="editorial-badge badge-crimson"><?= e($lead_cat['chapeu']) ?></span>
-          <?php endif; ?>
-          <h2 class="font-headline font-bold text-[#1e1a18]">
-            <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode($lead_cat['slug']) ?>">
-              <?= e($lead_cat['titulo']) ?>
-            </a>
-          </h2>
+      <!-- Lead full-bleed -->
+      <article class="listing-lead">
+        <?php if (!empty($lead_cat['imagem_capa'])): ?>
+          <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode($lead_cat['slug']) ?>" class="listing-lead__media">
+            <img src="<?= BASE_URL ?>/<?= e($lead_cat['imagem_capa']) ?>"
+                 alt="<?= e($lead_cat['titulo']) ?>"
+                 fetchpriority="high">
+          </a>
+        <?php else: ?>
+          <div class="listing-lead__media" style="display:flex;align-items:center;justify-content:center;background:var(--ink);">
+            <span style="font-family:var(--sans);font-size:clamp(1.2rem,2vw,2rem);font-weight:800;color:rgba(255,255,255,0.18);letter-spacing:0.08em;text-transform:uppercase;"><?= e($categoria['nome']) ?></span>
+          </div>
+        <?php endif; ?>
+        <!-- Texto sobreposto na foto -->
+        <div class="listing-lead__copy">
+          <span class="tag"><?= e(category_label($categoria['nome'])) ?></span>
+          <h2><a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode($lead_cat['slug']) ?>"><?= e($lead_cat['titulo']) ?></a></h2>
           <?php if (!empty($lead_cat['subtitulo'])): ?>
-            <p class="font-editorial-body text-base text-[#4b443f] leading-relaxed mb-4">
-              <?= e($lead_cat['subtitulo']) ?>
-            </p>
+            <p class="listing-lead__summary"><?= e($lead_cat['subtitulo']) ?></p>
           <?php endif; ?>
           <p class="meta">
             <time datetime="<?= date('Y-m-d', strtotime($lead_cat['publicado_em'])) ?>"><?= e((string)(format_date_ptbr($lead_cat['publicado_em'], 'j \d\e F \d\e Y') ?? date('d/m/Y', strtotime($lead_cat['publicado_em'])))) ?></time>
-            <span>Ler reportagem &rarr;</span>
+            <?php
+              $lead_authors_q = null;
+              if ($pdo) {
+                try {
+                  $sa = $pdo->prepare("SELECT u.nome FROM usuarios u JOIN noticia_autores na ON u.id = na.usuario_id WHERE na.noticia_id = ? ORDER BY na.ordem");
+                  $sa->execute([$lead_cat['id']]);
+                  $lead_names = $sa->fetchAll(PDO::FETCH_COLUMN);
+                  if ($lead_names) $lead_authors_q = implode(', ', $lead_names);
+                } catch (Exception $e) {}
+              }
+            ?>
+            <?php if ($lead_authors_q): ?><span>Por <?= e($lead_authors_q) ?></span><?php endif; ?>
           </p>
         </div>
       </article>
     <?php endif; ?>
 
-    <div class="listing-grid grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-10">
-      <?php foreach ($noticias as $item): ?>
-        <article class="news-card flex flex-col justify-between">
+    <!-- Lista de demais notícias -->
+    <?php if ($rest_cats): ?>
+    <div class="listing-grid">
+      <?php foreach ($rest_cats as $item): ?>
+        <?php
+          $has_img = !empty($item['imagem_capa']);
+          $card_class = $has_img ? 'news-card news-card--with-img' : 'news-card';
+        ?>
+        <article class="<?= $card_class ?>">
           <div>
-            <?php if (!empty($item['imagem_capa'])): ?>
-              <div class="img-zoom-wrapper mb-4">
-                <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode($item['slug']) ?>">
-                  <img src="<?= BASE_URL ?>/<?= e($item['imagem_capa']) ?>" 
-                       alt="<?= e($item['titulo']) ?>" 
-                       class="w-full object-cover" loading="lazy" decoding="async">
-                </a>
-              </div>
-            <?php else: ?>
-              <div class="w-full h-36 bg-[#f0ebe1] border border-[#e7e2d8] rounded-sm flex items-center justify-center text-[#8a1c27] text-sm font-headline italic p-4 text-center mb-4">
-                <?= e($categoria['nome']) ?>
-              </div>
-            <?php endif; ?>
-
-            <?php if (!empty($item['chapeu'])): ?>
-              <span class="editorial-badge badge-crimson mb-1.5"><?= e($item['chapeu']) ?></span>
-            <?php endif; ?>
-
-            <h2 class="font-headline font-bold text-[#1e1a18] leading-snug mb-2">
-              <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode($item['slug']) ?>">
-                <?= e($item['titulo']) ?>
-              </a>
-            </h2>
-
+            <?php if (!empty($item['chapeu'])): ?><span class="tag" style="margin-bottom:.6rem;display:inline-flex;"><?= e($item['chapeu']) ?></span><?php endif; ?>
+            <h2><a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode($item['slug']) ?>"><?= e($item['titulo']) ?></a></h2>
             <?php if (!empty($item['subtitulo'])): ?>
-              <p class="text-sm text-[#4b443f] font-sans leading-relaxed line-clamp-3 mb-3">
-                <?= e($item['subtitulo']) ?>
-              </p>
+              <p class="news-card__summary"><?= e($item['subtitulo']) ?></p>
             <?php endif; ?>
+            <p class="meta">
+              <time datetime="<?= date('Y-m-d', strtotime($item['publicado_em'])) ?>"><?= e((string)(format_date_ptbr($item['publicado_em'], 'd M Y') ?? date('d/m/Y', strtotime($item['publicado_em'])))) ?></time>
+            </p>
           </div>
-
-          <p class="meta">
-            <time datetime="<?= date('Y-m-d', strtotime($item['publicado_em'])) ?>"><?= e((string)(format_date_ptbr($item['publicado_em'], 'd M Y') ?? date('d/m/Y', strtotime($item['publicado_em'])))) ?></time>
-            <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode($item['slug']) ?>" class="font-semibold text-[#8a1c27] hover:underline">Ler mais &rarr;</a>
-          </p>
+          <?php if ($has_img): ?>
+            <div class="news-card__thumb">
+              <img src="<?= BASE_URL ?>/<?= e($item['imagem_capa']) ?>" alt="<?= e($item['titulo']) ?>" loading="lazy" decoding="async">
+            </div>
+          <?php else: ?>
+            <div class="news-card__no-img"><?= e(category_label($categoria['nome'])) ?></div>
+          <?php endif; ?>
         </article>
       <?php endforeach; ?>
     </div>
+    <?php endif; ?>
 
     <!-- PAGINAÇÃO MODERNA -->
     <?php if ($total_paginas > 1): ?>
-      <div class="mt-10 flex justify-center items-center space-x-2">
+      <nav class="mt-10 flex justify-center items-center gap-2" aria-label="Paginação">
         <?php for ($i = 1; $i <= $total_paginas; $i++): ?>
-          <a href="<?= BASE_URL ?>/categoria.php?slug=<?= urlencode($slug) ?>&p=<?= $i ?>" 
-             class="w-9 h-9 flex items-center justify-center text-xs font-bold rounded <?= $i === $pagina ? 'bg-[#0f4c5c] text-white shadow-sm' : 'bg-white text-gray-700 hover:bg-gray-100 border border-gray-300' ?>">
+          <a href="<?= BASE_URL ?>/categoria.php?slug=<?= urlencode($slug) ?>&p=<?= $i ?>"
+             class="btn <?= $i === $pagina ? 'btn--primary' : 'btn--outline' ?>"
+             style="min-height:2.25rem;padding-inline:.8rem;font-size:.8125rem;"
+             <?= $i === $pagina ? 'aria-current="page"' : '' ?>>
             <?= $i ?>
           </a>
         <?php endfor; ?>
-      </div>
+      </nav>
     <?php endif; ?>
 
   <?php else: ?>
-    <div class="editorial-card p-12 text-center bg-white">
-      <p class="text-gray-500 font-headline italic text-base">Ainda não há reportagens publicadas nesta categoria.</p>
-      <a href="<?= BASE_URL ?>/index.php" class="btn-editorial-primary mt-4 inline-flex">
-        Voltar para a Capa
-      </a>
+    <div class="home-empty" style="margin-block:2.5rem 4rem;">
+      <h2 style="font-size:1.35rem;">Nenhuma reportagem publicada aqui ainda.</h2>
+      <p>Em breve, as matérias desta editoria aparecerão aqui.</p>
+      <a href="<?= BASE_URL ?>/index.php" class="btn btn--primary" style="margin-top:1.25rem;">Voltar para a capa</a>
     </div>
   <?php endif; ?>
 

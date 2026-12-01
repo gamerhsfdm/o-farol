@@ -13,40 +13,88 @@ require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/ui.php';
 
 require_login();
+farol_garantir_schema();
 $user = get_logged_user();
 $current_page = basename($_SERVER['PHP_SELF'] ?? 'dashboard.php');
+
+// Permissão por página (matriz em includes/permissions.php)
+$perm_pagina = farol_permissao_da_pagina($current_page);
+if ($perm_pagina !== null && !can($perm_pagina)) {
+    negar_acesso();
+}
+
+// Conta com senha padrão/temporária: só libera o painel depois que a senha for trocada
+if (!empty($_SESSION['trocar_senha']) && $current_page !== 'perfil.php') {
+    header('Location: ' . BASE_URL . '/admin/perfil.php?trocar=1');
+    exit;
+}
 
 // Páginas que pertencem a um item de menu diferente do próprio nome
 $nav_alias = ['history.php' => 'noticias.php'];
 $nav_active = $nav_alias[$current_page] ?? $current_page;
 
-// Pendências reais (somente leitura) para notificações e selos do menu
+// Pendências reais (somente leitura) para notificações e selos do menu — respeitam o papel do usuário
 $pend_pautas = 0;
 $pend_coment = 0;
 $rev_noticias = 0;
+$pend_cadastros = 0;
+$pautas_atrasadas = 0;
+$minhas_pautas = 0;
 $pdo_shell = getDBConnection();
 if ($pdo_shell) {
-    try {
-        $pend_pautas = (int)$pdo_shell->query("SELECT COUNT(*) FROM pautas_sugestoes WHERE status = 'pendente'")->fetchColumn();
-    } catch (Exception $e) {
-        $pend_pautas = 0;
+    if (can('pautas.gerir')) {
+        try {
+            $pend_pautas = (int)$pdo_shell->query("SELECT COUNT(*) FROM pautas_sugestoes WHERE status = 'pendente'")->fetchColumn();
+        } catch (Exception $e) {
+            $pend_pautas = 0;
+        }
+        try {
+            $pautas_atrasadas = (int)$pdo_shell->query("SELECT COUNT(*) FROM pautas_sugestoes p LEFT JOIN noticias n ON n.id = p.noticia_id WHERE p.prazo IS NOT NULL AND p.prazo < CURDATE() AND p.status = 'aprovada' AND (n.id IS NULL OR n.status NOT IN ('publicado','arquivado'))")->fetchColumn();
+        } catch (Exception $e) {
+            $pautas_atrasadas = 0;
+        }
+    } else {
+        try {
+            $stp = $pdo_shell->prepare("SELECT COUNT(*) FROM pautas_sugestoes p LEFT JOIN noticias n ON n.id = p.noticia_id WHERE p.responsavel_id = ? AND p.status = 'aprovada' AND (n.id IS NULL OR n.status NOT IN ('publicado','arquivado'))");
+            $stp->execute([user_id()]);
+            $minhas_pautas = (int)$stp->fetchColumn();
+        } catch (Exception $e) {
+            $minhas_pautas = 0;
+        }
     }
-    try {
-        $pend_coment = (int)$pdo_shell->query("SELECT COUNT(*) FROM comentarios WHERE status = 'pendente'")->fetchColumn();
-    } catch (Exception $e) {
-        $pend_coment = 0;
+    if (can('comentarios.moderar')) {
+        try {
+            $pend_coment = (int)$pdo_shell->query("SELECT COUNT(*) FROM comentarios WHERE status = 'pendente'")->fetchColumn();
+        } catch (Exception $e) {
+            $pend_coment = 0;
+        }
     }
-    try {
-        $rev_noticias = (int)$pdo_shell->query("SELECT COUNT(*) FROM noticias WHERE status = 'revisao'")->fetchColumn();
-    } catch (Exception $e) {
-        $rev_noticias = 0;
+    if (can('noticias.ver_todas')) {
+        try {
+            $rev_noticias = (int)$pdo_shell->query("SELECT COUNT(*) FROM noticias WHERE status = 'revisao'")->fetchColumn();
+        } catch (Exception $e) {
+            $rev_noticias = 0;
+        }
+    }
+    if (can('usuarios.gerir')) {
+        try {
+            $pend_cadastros = (int)$pdo_shell->query("SELECT COUNT(*) FROM usuarios WHERE cadastro_pendente = 1 AND ativo = 0")->fetchColumn();
+        } catch (Exception $e) {
+            $pend_cadastros = 0;
+        }
     }
 }
-$nav_badges = ['pautas.php' => $pend_pautas, 'comentarios.php' => $pend_coment, 'noticias.php' => $rev_noticias];
+$nav_badges = ['pautas.php' => $pend_pautas + $pautas_atrasadas + $minhas_pautas, 'comentarios.php' => $pend_coment, 'noticias.php' => $rev_noticias, 'users.php' => $pend_cadastros];
 
 $notificacoes = [];
 if ($pend_pautas > 0) {
     $notificacoes[] = ['pautas.php', 'inbox', $pend_pautas . ($pend_pautas === 1 ? ' nova sugestão de pauta' : ' novas sugestões de pauta'), 'Aguardando análise da redação'];
+}
+if ($pautas_atrasadas > 0) {
+    $notificacoes[] = ['pautas.php?filtro=atrasadas', 'clock', $pautas_atrasadas . ($pautas_atrasadas === 1 ? ' pauta com prazo vencido' : ' pautas com prazo vencido'), 'Cobre o responsável ou renegocie o prazo'];
+}
+if ($minhas_pautas > 0) {
+    $notificacoes[] = ['pautas.php', 'inbox', $minhas_pautas . ($minhas_pautas === 1 ? ' pauta atribuída a você' : ' pautas atribuídas a você'), 'Abra a pauta para escrever a matéria'];
 }
 if ($pend_coment > 0) {
     $notificacoes[] = ['comentarios.php', 'message', $pend_coment . ($pend_coment === 1 ? ' comentário pendente' : ' comentários pendentes'), 'Aguardando moderação'];
@@ -54,31 +102,44 @@ if ($pend_coment > 0) {
 if ($rev_noticias > 0) {
     $notificacoes[] = ['noticias.php?status=revisao', 'news', $rev_noticias . ($rev_noticias === 1 ? ' notícia em revisão' : ' notícias em revisão'), 'Aguardando aprovação'];
 }
-$notif_total = $pend_pautas + $pend_coment + $rev_noticias;
+if ($pend_cadastros > 0) {
+    $notificacoes[] = ['users.php', 'user-plus', $pend_cadastros . ($pend_cadastros === 1 ? ' cadastro aguardando aprovação' : ' cadastros aguardando aprovação'), 'Libere ou recuse o acesso'];
+}
+$notif_total = $pend_pautas + $pautas_atrasadas + $minhas_pautas + $pend_coment + $rev_noticias + $pend_cadastros;
 
 // Estrutura do menu (grupos > itens). Item cujo arquivo ainda não existe é exibido desativado.
 $nav_groups = [
     'Gerenciamento' => [
-        ['dashboard.php',   'Dashboard',            'dashboard'],
-        ['noticias.php',    'Notícias',             'news'],
-        ['editor.php',      'Editor de notícias',   'pen'],
-        ['categorias.php',  'Categorias',           'folder'],
-        ['autores.php',     'Autores e equipe',     'users'],
-        ['media.php',       'Biblioteca de mídia',  'image'],
-        ['homepage.php',    'Página Inicial',       'layout'],
+        ['dashboard.php',   'Dashboard',            'dashboard', null],
+        ['noticias.php',    'Notícias',             'news',      null],
+        ['editor.php',      'Editor de notícias',   'pen',       null],
+        ['categorias.php',  'Categorias',           'folder',    'categorias.gerir'],
+        ['autores.php',     'Autores e equipe',     'users',     'autores.gerir'],
+        ['media.php',       'Biblioteca de mídia',  'image',     null],
+        ['fontes.php',      'Banco de fontes',      'contact',   null],
+        ['homepage.php',    'Página Inicial',       'layout',    'homepage.gerir'],
     ],
     'Interação' => [
-        ['enquetes.php',    'Enquetes',             'chart'],
-        ['pautas.php',      'Sugestões de pautas',  'inbox'],
-        ['comentarios.php', 'Comentários',          'message'],
+        ['enquetes.php',    'Enquetes',             'chart',     'enquetes.gerir'],
+        ['pautas.php',      'Pautas',               'inbox',     null],
+        ['comentarios.php', 'Comentários',          'message',   'comentarios.moderar'],
+    ],
+    'Portal' => [
+        ['jogos.php',       'Jogos escolares',      'trophy',    'conteudo.gerir'],
+        ['clube-livro.php', 'Clube do Livro',       'book',      'conteudo.gerir'],
+        ['processos.php',   'Processos seletivos',  'calendar',  'conteudo.gerir'],
+        ['flagrantes.php',  'Flagrantes da semana', 'image',     'conteudo.gerir'],
     ],
     'Publicação' => [
-        ['edicoes.php',     'Edições',              'newspaper'],
-        ['agendamento.php', 'Agendamento',          'calendar'],
+        ['edicoes.php',     'Edições',              'newspaper', 'edicoes.gerir'],
+        ['agendamento.php', 'Agendamento',          'calendar',  'agendamento.gerir'],
+        ['analytics.php',   'Audiência',            'trending',  'analytics.ver'],
     ],
     'Sistema' => [
-        ['users.php',       'Equipe e permissões',  'shield'],
-        ['settings.php',    'Configurações gerais', 'sliders'],
+        ['users.php',       'Equipe e permissões',  'shield',    'usuarios.gerir'],
+        ['auditoria.php',   'Auditoria',            'history',   'auditoria.ver'],
+        ['backup.php',      'Backup e saúde',       'database',  'backup.gerir'],
+        ['settings.php',    'Configurações gerais', 'sliders',   'config.gerir'],
     ],
 ];
 
@@ -94,10 +155,10 @@ $crumb = isset($admin_breadcrumb) ? (string)$admin_breadcrumb : (string)($admin_
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/main.css">
-  <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/admin-fiel.css">
-  <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/ai-assistant.css">
+  <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/main.css?v=<?= @filemtime(__DIR__ . '/../assets/css/main.css') ?: 1 ?>">
+  <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/admin-fiel.css?v=<?= @filemtime(__DIR__ . '/../assets/css/admin-fiel.css') ?: 1 ?>">
+  <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/ai-assistant.css?v=<?= @filemtime(__DIR__ . '/../assets/css/ai-assistant.css') ?: 1 ?>">
   <meta name="csrf-token" content="<?= csrf_token() ?>">
   <script>window.FAROL_BASE_URL='<?= BASE_URL ?>';window.FAROL_CSRF='<?= csrf_token() ?>';</script>
 </head>
@@ -118,15 +179,17 @@ $crumb = isset($admin_breadcrumb) ? (string)$admin_breadcrumb : (string)($admin_
 
     <nav class="sidebar__scroll">
       <?php foreach ($nav_groups as $group_title => $items): ?>
+        <?php if (!array_filter($items, static fn($it) => $it[3] === null || can($it[3]))) { continue; } ?>
         <div class="nav-group">
           <div class="nav-group__title"><?= e($group_title) ?></div>
-          <?php foreach ($items as [$file, $label, $icon]): ?>
+          <?php foreach ($items as [$file, $label, $icon, $perm_item]): ?>
+            <?php if ($perm_item !== null && !can($perm_item)) { continue; } ?>
             <?php if (is_file(__DIR__ . '/' . $file)): ?>
               <a href="<?= BASE_URL ?>/admin/<?= e($file) ?>" class="nav-item <?= $nav_active === $file ? 'is-active' : '' ?>"<?= $nav_active === $file ? ' aria-current="page"' : '' ?>>
                 <?= ui_icon($icon) ?>
                 <span class="nav-item__label"><?= e($label) ?></span>
                 <?php if (($nav_badges[$file] ?? 0) > 0): ?>
-                  <span class="nav-count" title="<?= e($file === 'noticias.php' ? 'Em revisão' : 'Pendentes') ?>"><?= (int)$nav_badges[$file] ?></span>
+                  <span class="nav-count" title="<?= e($file === 'noticias.php' ? 'Em revisão' : ($file === 'users.php' ? 'Cadastros pendentes' : 'Pendentes')) ?>"><?= (int)$nav_badges[$file] ?></span>
                 <?php endif; ?>
               </a>
             <?php else: ?>

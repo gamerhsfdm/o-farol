@@ -65,6 +65,7 @@ if ($processos)    $campus_blocks[] = 'processos';
 if ($edicao && (!empty($edicao['capa_url']) || !empty($edicao['pdf_url']))) $campus_blocks[] = 'edicao';
 
 $has_main_columns = $latest || $most_read || $enquete;
+$home_blocos = [];
 ?>
 <main id="conteudo-principal" class="container-farol home">
 
@@ -75,6 +76,7 @@ $has_main_columns = $latest || $most_read || $enquete;
     </section>
   <?php endif; ?>
 
+<?php ob_start(); ?>
   <?php if ($hero): ?>
   <!-- Manchete -->
   <section class="home-hero" aria-label="Manchete">
@@ -104,6 +106,9 @@ $has_main_columns = $latest || $most_read || $enquete;
   </section>
   <?php endif; ?>
 
+<?php $home_blocos['manchete'] = ob_get_clean(); ?>
+
+<?php ob_start(); ?>
   <?php if ($secondary): ?>
   <!-- Notícias secundárias -->
   <section class="home-top" aria-label="Outros destaques">
@@ -119,6 +124,9 @@ $has_main_columns = $latest || $most_read || $enquete;
   </section>
   <?php endif; ?>
 
+<?php $home_blocos['destaques'] = ob_get_clean(); ?>
+
+<?php ob_start(); ?>
   <?php if ($has_main_columns): ?>
   <!-- Últimas notícias + lateral -->
   <div class="home-cols<?= $latest ? '' : ' home-cols--single' ?>">
@@ -223,6 +231,9 @@ $has_main_columns = $latest || $most_read || $enquete;
   </div>
   <?php endif; ?>
 
+<?php $home_blocos['ultimas'] = ob_get_clean(); ?>
+
+<?php ob_start(); ?>
   <?php
   // Organiza as editorias com composições variadas e sem espaços vazios:
   // - Seções com 2+ matérias usam layout completo (lead + rail ou wide + briefs)
@@ -372,6 +383,9 @@ $has_main_columns = $latest || $most_read || $enquete;
   endwhile;
   ?>
 
+<?php $home_blocos['editorias'] = ob_get_clean(); ?>
+
+<?php ob_start(); ?>
   <?php if ($opiniao || ($flagrante && !empty($flagrante['foto_url']))): ?>
   <!-- Opinião e flagrante -->
   <section class="opinion" aria-label="Opinião e flagrantes">
@@ -417,6 +431,9 @@ $has_main_columns = $latest || $most_read || $enquete;
   </section>
   <?php endif; ?>
 
+<?php $home_blocos['opiniao'] = ob_get_clean(); ?>
+
+<?php ob_start(); ?>
   <?php if ($campus_blocks): ?>
   <!-- Do campus: clube do livro, placares, processos seletivos, edição -->
   <section class="campus" style="--cols: <?= count($campus_blocks) ?>" aria-label="Do campus">
@@ -493,6 +510,9 @@ $has_main_columns = $latest || $most_read || $enquete;
   </section>
   <?php endif; ?>
 
+<?php $home_blocos['campus'] = ob_get_clean(); ?>
+
+<?php foreach (home_ordem_blocos((string)($home_settings['home_ordem'] ?? '')) as $bloco_chave) { echo $home_blocos[$bloco_chave] ?? ''; } ?>
 </main>
 
 <?php if (!empty($home_settings['modulo_banner_pauta'])) require __DIR__ . '/banner-pauta.php'; ?>

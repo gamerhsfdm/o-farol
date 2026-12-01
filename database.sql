@@ -36,6 +36,8 @@ CREATE TABLE `usuarios` (
   `ultimo_login` DATETIME NULL,
   `tentativas_falhas` INT NOT NULL DEFAULT 0,
   `bloqueado_ate` DATETIME NULL,
+  `cadastro_pendente` TINYINT(1) NOT NULL DEFAULT 0,
+  `trocar_senha` TINYINT(1) NOT NULL DEFAULT 0,
   `criado_em` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   `atualizado_em` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -103,6 +105,7 @@ CREATE TABLE `noticias` (
   `publicado_em` DATETIME NULL,
   `posicao_homepage` ENUM('nenhuma', 'manchete_hero', 'ciencia_tecnica', 'jogos_esportes', 'cultura_empreendedorismo', 'coluna_opiniao') NOT NULL DEFAULT 'nenhuma',
   `ordem_home` INT NOT NULL DEFAULT 0,
+  `ordem_edicao` INT NULL,
   `visualizacoes` INT NOT NULL DEFAULT 0,
   `meta_keywords` VARCHAR(255) NULL,
   `meta_description` TEXT NULL,
@@ -262,7 +265,14 @@ CREATE TABLE `pautas_sugestoes` (
   `anexo_url` VARCHAR(255) NULL,
   `status` ENUM('pendente', 'em_analise', 'aprovada', 'descartada') NOT NULL DEFAULT 'pendente',
   `notas_redacao` TEXT NULL,
-  `criado_em` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  `responsavel_id` INT NULL,
+  `prazo` DATE NULL,
+  `prioridade` ENUM('baixa', 'normal', 'alta') NOT NULL DEFAULT 'normal',
+  `noticia_id` INT NULL,
+  `atualizado_em` TIMESTAMP NULL DEFAULT NULL,
+  `criado_em` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY `idx_pauta_responsavel` (`responsavel_id`, `prazo`),
+  KEY `idx_pauta_noticia` (`noticia_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 14. BIBLIOTECA DE MÍDIA CENTRALIZADA
@@ -311,17 +321,85 @@ CREATE TABLE `logs_auditoria` (
   `detalhes` TEXT NULL,
   `ip` VARCHAR(45) NULL,
   `criado_em` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY `idx_log_criado` (`criado_em`),
+  KEY `idx_log_acao` (`acao`, `criado_em`),
+  KEY `idx_log_ip` (`ip`, `acao`, `criado_em`),
   FOREIGN KEY (`usuario_id`) REFERENCES `usuarios`(`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 17. AUDIÊNCIA: VISUALIZAÇÕES ÚNICAS (1 leitor por matéria por dia, sem IP armazenado)
+CREATE TABLE `visualizacoes_log` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `noticia_id` INT NOT NULL,
+  `visitante` VARCHAR(64) NOT NULL,
+  `dia` DATE NOT NULL,
+  `origem` VARCHAR(30) NOT NULL DEFAULT 'direto',
+  `dispositivo` VARCHAR(12) NOT NULL DEFAULT 'desktop',
+  `visto_em` DATETIME NOT NULL,
+  UNIQUE KEY `uq_view_unica` (`noticia_id`, `visitante`, `dia`),
+  KEY `idx_view_dia` (`dia`),
+  KEY `idx_view_noticia_dia` (`noticia_id`, `dia`),
+  CONSTRAINT `fk_view_noticia` FOREIGN KEY (`noticia_id`) REFERENCES `noticias`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 18. AUDIÊNCIA: BUSCAS FEITAS NO PORTAL
+CREATE TABLE `buscas_log` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `termo` VARCHAR(120) NOT NULL,
+  `resultados` INT NOT NULL DEFAULT 0,
+  `visitante` VARCHAR(64) NULL,
+  `criado_em` DATETIME NOT NULL,
+  KEY `idx_busca_termo` (`termo`),
+  KEY `idx_busca_criado` (`criado_em`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 19. BANCO DE FONTES E ENTREVISTADOS
+CREATE TABLE `fontes` (
+  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `nome` VARCHAR(150) NOT NULL,
+  `funcao` VARCHAR(150) NULL,
+  `instituicao` VARCHAR(150) NULL,
+  `area` VARCHAR(120) NULL,
+  `telefone` VARCHAR(40) NULL,
+  `email` VARCHAR(150) NULL,
+  `menor_de_idade` TINYINT(1) NOT NULL DEFAULT 0,
+  `observacoes` TEXT NULL,
+  `ativo` TINYINT(1) NOT NULL DEFAULT 1,
+  `criado_por` INT NULL,
+  `criado_em` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY `idx_fonte_nome` (`nome`),
+  KEY `idx_fonte_area` (`area`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `noticia_fontes` (
+  `noticia_id` INT NOT NULL,
+  `fonte_id` INT NOT NULL,
+  `entrevistado_em` DATE NULL,
+  PRIMARY KEY (`noticia_id`, `fonte_id`),
+  KEY `idx_nf_fonte` (`fonte_id`),
+  CONSTRAINT `fk_nf_noticia` FOREIGN KEY (`noticia_id`) REFERENCES `noticias`(`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_nf_fonte` FOREIGN KEY (`fonte_id`) REFERENCES `fontes`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 20. CORREÇÕES E ATUALIZAÇÕES PÚBLICAS DAS MATÉRIAS
+CREATE TABLE `noticia_correcoes` (
+  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `noticia_id` INT NOT NULL,
+  `tipo` ENUM('correcao','atualizacao') NOT NULL DEFAULT 'correcao',
+  `texto` TEXT NOT NULL,
+  `criado_por` INT NULL,
+  `criado_em` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY `idx_corr_noticia` (`noticia_id`, `criado_em`),
+  CONSTRAINT `fk_corr_noticia` FOREIGN KEY (`noticia_id`) REFERENCES `noticias`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ========================================================
 -- CARGA DE DADOS INICIAIS FIÉIS À IMAGEM DE REFERÊNCIA
 -- ========================================================
 
--- Usuário Administrador Inicial (Senha padrão segura: Admin@2026Farol)
--- Hash gerado via password_hash('Admin@2026Farol', PASSWORD_DEFAULT)
-INSERT INTO `usuarios` (`id`, `nome`, `email`, `senha`, `papel`, `ativo`) VALUES
-(1, 'Administrador O Farol', 'admin@ofarol.sescsenac.edu.br', '$2y$10$DIe8rFqp/e1eaHNjjWCjVeQckSSkPU1phYx5K90D/O4ogNkOQ6.b2', 'admin', 1);
+-- A senha inicial é temporária: o painel exige a troca no primeiro login (veja o README).
+INSERT INTO `usuarios` (`id`, `nome`, `email`, `senha`, `papel`, `ativo`, `trocar_senha`) VALUES
+(1, 'Administrador O Farol', 'admin@ofarol.sescsenac.edu.br', '$2y$10$DIe8rFqp/e1eaHNjjWCjVeQckSSkPU1phYx5K90D/O4ogNkOQ6.b2', 'admin', 1, 1);
 
 -- Autores fiéis à referência visual
 INSERT INTO `autores` (`id`, `nome`, `email`, `turma`, `cargo`, `biografia`, `foto`) VALUES
@@ -491,4 +569,12 @@ INSERT INTO `configuracoes` (`chave`, `valor`, `grupo`) VALUES
 ('direitos_autorais', '© 2026 O Farol – Jornal Escolar Sesc-Senac. Produzido colaborativamente pelo corpo discente. Todos os direitos reservados.', 'rodape'),
 ('banner_chamada_titulo', 'Tem uma história, projeto científico ou evento na sua turma?', 'banner'),
 ('banner_chamada_texto', 'A redação de "O Farol" é feita por e para os estudantes. Envie sua sugestão de pauta, resenha de livro ou resultado esportivo para os nossos repórteres.', 'banner'),
-('banner_chamada_botao', 'ENVIE SUA PAUTA / SUGESTÃO', 'banner');
+('banner_chamada_botao', 'ENVIE SUA PAUTA / SUGESTÃO', 'banner'),
+('registro_modo', 'aprovacao', 'acesso'),
+('codigo_convite', '', 'acesso'),
+('checklist_bloqueia', '1', 'editorial'),
+('backup_manter', '10', 'sistema'),
+('schema_versao', '3', 'sistema'),
+('manual_redacao', '', 'editorial'),
+('glossario_redacao', '', 'editorial'),
+('home_ordem', 'manchete,destaques,ultimas,editorias,opiniao,campus', 'layout');
