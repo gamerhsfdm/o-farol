@@ -369,8 +369,12 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
         <span id="autosave-label">Pronto</span>
       </span>
 
+      <button type="button" class="icon-btn icon-btn--sm" id="btn-toggle-zen" title="Recolher menu lateral" aria-label="Recolher menu lateral" aria-pressed="false">
+        <?= ui_icon('layout', 'ic--sm') ?>
+      </button>
+
       <button type="button" class="btn btn--sm" id="btn-toggle-drawer" aria-expanded="false" aria-controls="painel-lateral-editor" title="Configurações (Ctrl+.)">
-        <?= ui_icon('sliders', 'ic--sm') ?> Painel
+        <?= ui_icon('sliders', 'ic--sm') ?> Painel <span id="btn-drawer-badge" class="badge badge--bad" style="display:none;height:18px;padding:0 5px;font-size:10.5px">0</span>
       </button>
 
       <!-- Menu secundário "..." -->
@@ -412,8 +416,8 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
     <?= ui_alerts('', '', 'Nenhuma categoria ativa encontrada. Cadastre uma categoria antes de salvar a reportagem.') ?>
   <?php endif; ?>
 
-  <!-- Avisos Visuais de Pendências Editoriais -->
-  <div id="box-avisos-pendencias" class="editorial-warnings-bar" style="display:none">
+  <!-- Avisos Visuais de Pendências Editoriais (oculto no modo foco; exibido no badge do Painel) -->
+  <div id="box-avisos-pendencias" class="editorial-warnings-bar" style="display:none !important">
     <span style="font-weight:700">Pendências obrigatórias:</span>
     <span id="pendencias-lista" style="display:inline-flex;gap:6px;flex-wrap:wrap"></span>
   </div>
@@ -540,6 +544,7 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
               <span>Checklist de publicação</span>
               <span id="checklist-resumo" class="badge">0/0</span>
             </div>
+            <div class="ed-progress" aria-hidden="true"><div class="ed-progress__bar" id="checklist-progress-bar" style="width:0%"></div></div>
             <ul id="checklist-lista-obrig" class="ed-check-list"></ul>
             <details class="ed-check-more">
               <summary>Itens recomendados (<span id="checklist-rec-count">0</span>)</summary>
@@ -846,6 +851,37 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
   </div>
 </div>
 
+<!-- Modal: Confirmação de Publicação (Pré-voo) -->
+<div id="modal-confirmar-publicacao" class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo-preflight">
+  <div class="modal__panel">
+    <div class="modal__head">
+      <h3 class="modal__title" id="titulo-preflight">Revisar antes de publicar</h3>
+      <button type="button" class="icon-btn icon-btn--sm" data-modal-close aria-label="Fechar"><?= ui_icon('x') ?></button>
+    </div>
+    <div class="modal__body">
+      <div class="ed-preflight">
+        <img id="pf-capa-img" src="" alt="" class="ed-preflight__cover" hidden>
+        <div id="pf-titulo" class="ed-preflight__title"></div>
+        <dl class="kv">
+          <div><span>Categoria</span><span class="strong" id="pf-categoria">—</span></div>
+          <div><span>Autores</span><span class="strong" id="pf-autores">—</span></div>
+          <div><span>Orientador</span><span class="strong" id="pf-orientador">—</span></div>
+          <div><span>Edição</span><span class="strong" id="pf-edicao">—</span></div>
+          <div><span>Status atual</span><span class="strong" id="pf-status">—</span></div>
+        </dl>
+        <div id="pf-alertas" class="alert alert--warn" style="margin-bottom:0;display:none">
+          <?= ui_icon('alert') ?>
+          <div class="alert__text" id="pf-alertas-txt"></div>
+        </div>
+      </div>
+    </div>
+    <div class="modal__foot">
+      <button type="button" class="btn" data-modal-close>Voltar e revisar</button>
+      <button type="button" class="btn btn--primary" id="btn-confirmar-publicar">Confirmar e publicar</button>
+    </div>
+  </div>
+</div>
+
 <!-- Modal: Ajuda de atalhos (?) -->
 <div id="modal-ed-help" class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo-ed-help">
   <div class="modal__panel modal__panel--sm">
@@ -929,6 +965,14 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
   /* ---- 1. Modo foco e lateral em abas (localStorage + teclado) ---- */
   var btnToggleDrawer = document.getElementById('btn-toggle-drawer');
   var btnCloseDrawer = document.getElementById('btn-close-drawer');
+  var btnToggleZen = document.getElementById('btn-toggle-zen');
+
+  if (btnToggleZen) {
+    btnToggleZen.addEventListener('click', function () {
+      var zen = document.body.classList.toggle('ed-zen');
+      btnToggleZen.setAttribute('aria-pressed', zen ? 'true' : 'false');
+    });
+  }
 
   function setDrawerOpen(open) {
     if (!shell) return;
@@ -1446,6 +1490,13 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
       resumo.textContent = ok + '/' + itens.length;
       resumo.className = 'badge ' + (checklistBloqueios.length ? 'badge--bad' : 'badge--ok');
     }
+    var pBar = document.getElementById('checklist-progress-bar');
+    if (pBar) pBar.style.width = Math.round((ok / Math.max(1, itens.length)) * 100) + '%';
+    var dBadge = document.getElementById('btn-drawer-badge');
+    if (dBadge) {
+      dBadge.textContent = checklistBloqueios.length;
+      dBadge.style.display = checklistBloqueios.length > 0 ? 'inline-flex' : 'none';
+    }
     if (box && pend) {
       if (checklistBloqueios.length) {
         box.style.display = 'flex';
@@ -1635,10 +1686,54 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
     });
   }
 
+  var preflightConfirmed = false;
+  document.getElementById('btn-confirmar-publicar')?.addEventListener('click', function () {
+    preflightConfirmed = true;
+    if (window.farolModal) window.farolModal.close('modal-confirmar-publicacao');
+    var h = document.createElement('input'); h.type = 'hidden'; h.name = 'acao_salvar'; h.value = 'publicar';
+    form.appendChild(h);
+    form.submit();
+  });
+
   form.addEventListener('submit', function (ev) {
     var sub = ev.submitter ? ev.submitter.value : '';
     if (['publicar', 'aprovado', 'agendado'].indexOf(sub) === -1) return;
     checkEditorialWarnings();
+
+    if (sub === 'publicar' && !preflightConfirmed && window.farolModal) {
+      ev.preventDefault();
+      var tit = (form.querySelector('[name="titulo"]') || {}).value || 'Sem título';
+      var catEl = document.getElementById('campo-categoria');
+      var edEl = document.getElementById('campo-edicao');
+      var stEl = document.getElementById('campo-status');
+      var oriEl = document.getElementById('campo-orientador');
+      var capaEl = document.getElementById('campo-capa');
+      var pfImg = document.getElementById('pf-capa-img');
+      var capaVal = capaEl ? capaEl.value.trim() : '';
+      if (pfImg) {
+        if (capaVal) { pfImg.src = /^https?:\/\//i.test(capaVal) ? capaVal : base + '/' + capaVal.replace(/^\/+/, ''); pfImg.hidden = false; }
+        else { pfImg.hidden = true; }
+      }
+      document.getElementById('pf-titulo').textContent = tit;
+      document.getElementById('pf-categoria').textContent = catEl && catEl.selectedIndex >= 0 ? catEl.options[catEl.selectedIndex].text : '—';
+      document.getElementById('pf-autores').textContent = document.getElementById('byline-nome')?.textContent || '—';
+      document.getElementById('pf-orientador').textContent = (oriEl && oriEl.value.trim()) ? oriEl.value.trim() : 'Não informado';
+      document.getElementById('pf-edicao').textContent = edEl && edEl.selectedIndex >= 0 ? edEl.options[edEl.selectedIndex].text : '—';
+      document.getElementById('pf-status').textContent = stEl && stEl.selectedIndex >= 0 ? stEl.options[stEl.selectedIndex].text : '—';
+      var pfAlert = document.getElementById('pf-alertas');
+      var pfAlertTxt = document.getElementById('pf-alertas-txt');
+      if (pfAlert && pfAlertTxt) {
+        if (checklistBloqueios.length) {
+          pfAlert.style.display = 'flex';
+          pfAlertTxt.textContent = 'Pendências obrigatórias: ' + checklistBloqueios.join('; ');
+        } else {
+          pfAlert.style.display = 'none';
+        }
+      }
+      window.farolModal.open('modal-confirmar-publicacao');
+      return;
+    }
+
     if (!CHECK_BLOQUEIA || checklistBloqueios.length === 0) return;
     if (CHECK_PODE_FORCAR) {
       if (confirm('Há pendências obrigatórias:\n\n- ' + checklistBloqueios.join('\n- ') + '\n\nDeseja continuar mesmo assim?')) {
