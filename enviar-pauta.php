@@ -14,6 +14,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $csrf = $_POST['csrf_token'] ?? '';
     if (!verify_csrf($csrf)) {
         $erro = 'Sessão expirada ou token de segurança inválido. Tente novamente.';
+    } elseif (trim((string)($_POST['site_url'] ?? '')) !== '') {
+        // Campo isca preenchido: é um robô. Finge sucesso e não grava nada.
+        log_audit('pauta_isca', null, null, 'Envio descartado pelo campo isca');
+        $sucesso = true;
+    } elseif (isset($_SESSION['pauta_form_ts']) && (time() - (int)$_SESSION['pauta_form_ts']) < 3) {
+        $erro = 'Você enviou rápido demais. Releia os campos e envie novamente em alguns segundos.';
     } else {
         $nome = trim($_POST['nome_estudante'] ?? '');
         $email = trim($_POST['email'] ?? '');
@@ -56,6 +62,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 }
+
+// Marca a hora em que o formulário foi exibido (robôs costumam enviar em menos de 3 segundos)
+$_SESSION['pauta_form_ts'] = time();
 
 $page_title = "Envie sua Pauta ou Sugestão";
 require_once __DIR__ . '/includes/header.php';
@@ -133,6 +142,9 @@ require_once __DIR__ . '/includes/header.php';
 
         <form action="<?= BASE_URL ?>/enviar-pauta.php" method="POST">
           <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>">
+          <div style="position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden" aria-hidden="true">
+            <label>Não preencha este campo <input type="text" name="site_url" tabindex="-1" autocomplete="off"></label>
+          </div>
 
           <!-- Seção 1: Quem envia -->
           <div class="pitch-section">

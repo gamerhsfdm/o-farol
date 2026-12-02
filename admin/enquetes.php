@@ -86,12 +86,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['criar_enquete'])) {
 }
 
 // 2. Alternar status Ativa / Encerrada ou Destaque
-if (isset($_GET['acao']) && $pdo) {
-    if (!verify_csrf($_GET['csrf_token'] ?? '')) {
+$ap = farol_acao_post();
+if ($ap && in_array($ap['acao'], ['toggle_status', 'destacar', 'excluir'], true) && $pdo) {
+    if (!$ap['csrf_ok']) {
         $erro = "Token de segurança inválido.";
     } else {
-        $acao = $_GET['acao'];
-        $idAcao = (int)($_GET['id'] ?? 0);
+        $acao = $ap['acao'];
+        $idAcao = $ap['id'];
 
         try {
             if ($acao === 'toggle_status') {
@@ -253,16 +254,19 @@ if ($enquete_destaque && $pdo) {
                     <?php endif; ?>
 
                     <?php if (!$eq['destaque_sidebar']): ?>
-                      <a href="?acao=destacar&id=<?= (int)$eq['id'] ?>&csrf_token=<?= csrf_token() ?>" class="icon-btn icon-btn--sm" title="Definir como enquete da capa" aria-label="Destacar"><?= ui_icon('star', 'ic--sm') ?></a>
+                      <?= ui_acao_post('destacar', (int)$eq['id'], ui_icon('star', 'ic--sm'), 'icon-btn icon-btn--sm', ['title' => 'Definir como enquete da capa', 'aria-label' => 'Destacar']) ?>
                     <?php endif; ?>
 
-                    <a href="?acao=toggle_status&id=<?= (int)$eq['id'] ?>&csrf_token=<?= csrf_token() ?>" class="icon-btn icon-btn--sm" title="<?= $eq['status'] === 'Ativa' ? 'Encerrar enquete' : 'Reativar enquete' ?>">
-                      <?= ui_icon($eq['status'] === 'Ativa' ? 'close' : 'check', 'ic--sm') ?>
-                    </a>
+                    <?= ui_acao_post('toggle_status', (int)$eq['id'], ui_icon($eq['status'] === 'Ativa' ? 'close' : 'check', 'ic--sm'), 'icon-btn icon-btn--sm', [
+                        'title' => $eq['status'] === 'Ativa' ? 'Encerrar enquete' : 'Reativar enquete',
+                        'aria-label' => $eq['status'] === 'Ativa' ? 'Encerrar enquete' : 'Reativar enquete',
+                    ]) ?>
 
-                    <a href="?acao=excluir&id=<?= (int)$eq['id'] ?>&csrf_token=<?= csrf_token() ?>" class="icon-btn icon-btn--sm icon-btn--danger" title="Excluir enquete"
-                       data-confirm="A enquete e todos os seus votos serão apagados permanentemente."
-                       data-confirm-title="Excluir enquete?" data-confirm-ok="Excluir"><?= ui_icon('trash', 'ic--sm') ?></a>
+                    <?= ui_acao_post('excluir', (int)$eq['id'], ui_icon('trash', 'ic--sm'), 'icon-btn icon-btn--sm icon-btn--danger', [
+                        'title' => 'Excluir enquete', 'aria-label' => 'Excluir enquete',
+                        'data-confirm' => 'A enquete e todos os seus votos serão apagados permanentemente.',
+                        'data-confirm-title' => 'Excluir enquete?', 'data-confirm-ok' => 'Excluir',
+                    ]) ?>
                   </span>
                 </td>
               </tr>
@@ -803,4 +807,5 @@ function removerOpcaoEnquete(btn) {
 })();
 </script>
 
+<?= ui_form_acao_post() ?>
 <?php require_once __DIR__ . '/footer.php'; ?>

@@ -11,14 +11,16 @@ require_once __DIR__ . '/header.php';
 $pdo = getDBConnection();
 $mensagem = '';
 $erro = '';
+farol_flash_ler($mensagem, $erro);
 $erro_carga = '';
 
 // Ações de Moderação (Aprovar, Rejeitar, Excluir)
-if (isset($_GET['acao']) && isset($_GET['id']) && $pdo && !verify_csrf($_GET['csrf_token'] ?? '')) {
+$ap = farol_acao_post();
+if ($ap && $pdo && !$ap['csrf_ok']) {
     $erro = "Sessão inválida ou expirada. Tente novamente.";
-} elseif (isset($_GET['acao']) && isset($_GET['id']) && $pdo) {
-    $cId = (int)$_GET['id'];
-    $acao = $_GET['acao'];
+} elseif ($ap && $pdo && in_array($ap['acao'], ['aprovar', 'rejeitar', 'excluir'], true)) {
+    $cId = $ap['id'];
+    $acao = $ap['acao'];
 
     try {
         if ($acao === 'aprovar') {
@@ -39,6 +41,10 @@ if (isset($_GET['acao']) && isset($_GET['id']) && $pdo && !verify_csrf($_GET['cs
         }
     } catch (Exception $e) {
         $erro = farol_erro_seguro($e, "Erro ao moderar comentário.");
+    }
+    if ($mensagem !== '' && $erro === '') {
+        farol_flash('ok', $mensagem);
+        farol_redirecionar_mesma_pagina();
     }
 }
 
@@ -104,13 +110,16 @@ foreach ($comentarios_lista as $cm) {
               <td class="t-right t-nowrap">
                 <span class="row-actions">
                   <?php if ($com['status'] !== 'aprovado'): ?>
-                    <a href="?acao=aprovar&id=<?= (int)$com['id'] ?>&csrf_token=<?= csrf_token() ?>" class="btn btn--sm"><?= ui_icon('check', 'ic--sm') ?> Aprovar</a>
+                    <?= ui_acao_post('aprovar', (int)$com['id'], ui_icon('check', 'ic--sm') . ' Aprovar', 'btn btn--sm') ?>
                   <?php endif; ?>
                   <?php if ($com['status'] !== 'rejeitado'): ?>
-                    <a href="?acao=rejeitar&id=<?= (int)$com['id'] ?>&csrf_token=<?= csrf_token() ?>" class="btn btn--sm btn--ghost">Ocultar</a>
+                    <?= ui_acao_post('rejeitar', (int)$com['id'], 'Ocultar', 'btn btn--sm btn--ghost') ?>
                   <?php endif; ?>
-                  <a href="?acao=excluir&id=<?= (int)$com['id'] ?>&csrf_token=<?= csrf_token() ?>" class="icon-btn icon-btn--sm icon-btn--danger" title="Excluir" aria-label="Excluir comentário"
-                     data-confirm="Este comentário será excluído permanentemente." data-confirm-title="Excluir comentário?" data-confirm-ok="Excluir"><?= ui_icon('trash') ?></a>
+                  <?= ui_acao_post('excluir', (int)$com['id'], ui_icon('trash'), 'icon-btn icon-btn--sm icon-btn--danger', [
+                      'title' => 'Excluir', 'aria-label' => 'Excluir comentário',
+                      'data-confirm' => 'Este comentário será excluído permanentemente.',
+                      'data-confirm-title' => 'Excluir comentário?', 'data-confirm-ok' => 'Excluir',
+                  ]) ?>
                 </span>
               </td>
             </tr>
@@ -122,4 +131,5 @@ foreach ($comentarios_lista as $cm) {
   </div>
 <?php endif; ?>
 
+<?= ui_form_acao_post() ?>
 <?php require_once __DIR__ . '/footer.php'; ?>

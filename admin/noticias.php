@@ -19,6 +19,7 @@ $itens_por_pagina = 15;
 
 $mensagem = $_GET['msg'] ?? '';
 $erro = $_GET['erro'] ?? '';
+farol_flash_ler($mensagem, $erro);
 $erro_carga = '';
 
 // Processamento de Ações em Lote (Bulk Actions)
@@ -73,19 +74,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_lote']) && $pdo)
 }
 
 // Exclusão rápida individual
-if (isset($_GET['deletar_id']) && $pdo) {
-    if (!verify_csrf($_GET['csrf_token'] ?? '')) {
+$ap = farol_acao_post();
+if ($ap && $ap['acao'] === 'deletar' && $pdo) {
+    if (!$ap['csrf_ok']) {
         $erro = "Sessão inválida ou expirada. Tente novamente.";
     } else {
         try {
-            $delId = (int)$_GET['deletar_id'];
+            $delId = $ap['id'];
             if (!can('noticias.excluir')) {
                 $erro = "Seu papel não permite excluir matérias.";
             } else {
                 $stmtD = $pdo->prepare("DELETE FROM noticias WHERE id = ?");
                 $stmtD->execute([$delId]);
                 log_audit('excluir_noticia', 'noticias', $delId, "Reportagem #{$delId} excluída");
-                $mensagem = "Reportagem excluída com sucesso!";
+                farol_flash('ok', "Reportagem excluída com sucesso!");
+                farol_redirecionar_mesma_pagina();
             }
         } catch (Exception $e) {
             $erro = farol_erro_seguro($e, "Não foi possível excluir a reportagem.");
@@ -365,16 +368,18 @@ $qs_base = ['q' => $search_query, 'categoria' => $categoria_filter ?: '', 'autor
                 </button>
                 <div class="dropdown__panel" style="min-width:190px;text-align:left">
                   <a href="<?= BASE_URL ?>/admin/preview.php?id=<?= (int)$item['id'] ?>" target="_blank" rel="noopener" class="dropdown__item"><?= ui_icon('eye', 'ic--sm') ?> Pré-visualizar</a>
-                  <a href="<?= BASE_URL ?>/admin/noticia-duplicar.php?id=<?= (int)$item['id'] ?>&csrf_token=<?= csrf_token() ?>" class="dropdown__item"><?= ui_icon('copy', 'ic--sm') ?> Duplicar rascunho</a>
+                  <?= ui_acao_post('duplicar', (int)$item['id'], ui_icon('copy', 'ic--sm') . ' Duplicar rascunho', 'dropdown__item', ['formaction' => BASE_URL . '/admin/noticia-duplicar.php', 'style' => 'width:100%;border:0;background:transparent;text-align:left;cursor:pointer;font:inherit']) ?>
                   <a href="<?= BASE_URL ?>/admin/history.php?id=<?= (int)$item['id'] ?>" class="dropdown__item"><?= ui_icon('history', 'ic--sm') ?> Histórico</a>
                   <?php if ($item['status'] === 'publicado'): ?>
                     <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode((string)$item['slug']) ?>" target="_blank" rel="noopener" class="dropdown__item"><?= ui_icon('external', 'ic--sm') ?> Ver no portal</a>
                   <?php endif; ?>
                   <?php if (can('noticias.excluir')): ?>
                     <div class="dropdown__sep"></div>
-                    <a href="?deletar_id=<?= (int)$item['id'] ?>&csrf_token=<?= csrf_token() ?>" class="dropdown__item dropdown__item--danger"
-                       data-confirm="Esta reportagem será excluída permanentemente. Essa ação não pode ser desfeita."
-                       data-confirm-title="Excluir notícia?" data-confirm-ok="Excluir"><?= ui_icon('trash', 'ic--sm') ?> Excluir</a>
+                    <?= ui_acao_post('deletar', (int)$item['id'], ui_icon('trash', 'ic--sm') . ' Excluir', 'dropdown__item dropdown__item--danger', [
+                        'style' => 'width:100%;border:0;background:transparent;text-align:left;cursor:pointer;font:inherit',
+                        'data-confirm' => 'Esta reportagem será excluída permanentemente. Essa ação não pode ser desfeita.',
+                        'data-confirm-title' => 'Excluir notícia?', 'data-confirm-ok' => 'Excluir',
+                    ]) ?>
                   <?php endif; ?>
                 </div>
               </div>
@@ -434,4 +439,5 @@ $qs_base = ['q' => $search_query, 'categoria' => $categoria_filter ?: '', 'autor
 })();
 </script>
 
+<?= ui_form_acao_post() ?>
 <?php require_once __DIR__ . '/footer.php'; ?>

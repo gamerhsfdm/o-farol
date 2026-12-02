@@ -11,6 +11,7 @@ require_once __DIR__ . '/header.php';
 $pdo = getDBConnection();
 $mensagem = '';
 $erro = '';
+farol_flash_ler($mensagem, $erro);
 $erro_carga = '';
 
 // Ação de agendamento rápido ou alteração de data
@@ -50,16 +51,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['agendar_noticia'])) {
 }
 
 // Ação de cancelar agendamento (volta para rascunho)
-if (isset($_GET['cancelar_id']) && $pdo) {
-    if (!verify_csrf($_GET['csrf_token'] ?? '')) {
+$ap = farol_acao_post();
+if ($ap && $ap['acao'] === 'cancelar' && $pdo) {
+    if (!$ap['csrf_ok']) {
         $erro = "Sessão inválida ou expirada. Tente novamente.";
     } else {
         try {
-            $cancId = (int)$_GET['cancelar_id'];
+            $cancId = $ap['id'];
             $res = farol_mudar_status($pdo, $cancId, 'rascunho', false);
             if ($res['ok']) {
                 log_audit('cancelar_agendamento', 'noticias', $cancId, "Agendamento cancelado; retornou a rascunho");
-                $mensagem = "Agendamento cancelado. A matéria retornou para rascunho.";
+                farol_flash('ok', "Agendamento cancelado. A matéria retornou para rascunho.");
+                farol_redirecionar_mesma_pagina();
             } else {
                 $erro = $res['erro'] ?? 'Não foi possível cancelar o agendamento.';
             }
@@ -146,9 +149,11 @@ if ($pdo) {
               <td class="t-right t-nowrap">
                 <span class="row-actions">
                   <a href="<?= BASE_URL ?>/admin/editor.php?id=<?= (int)$ag['id'] ?>" class="icon-btn icon-btn--sm" title="Editar no editor" aria-label="Editar"><?= ui_icon('pen') ?></a>
-                  <a href="?cancelar_id=<?= (int)$ag['id'] ?>&csrf_token=<?= csrf_token() ?>" class="btn btn--sm btn--ghost"
-                     data-confirm="A publicação programada será cancelada e a matéria voltará para rascunho."
-                     data-confirm-title="Cancelar agendamento?" data-confirm-ok="Cancelar agendamento">Cancelar</a>
+                  <?= ui_acao_post('cancelar', (int)$ag['id'], 'Cancelar', 'btn btn--sm btn--ghost', [
+                      'data-confirm' => 'A publicação programada será cancelada e a matéria voltará para rascunho.',
+                      'data-confirm-title' => 'Cancelar agendamento?',
+                      'data-confirm-ok' => 'Cancelar agendamento',
+                  ]) ?>
                 </span>
               </td>
             </tr>
@@ -199,4 +204,5 @@ if ($pdo) {
   </form>
 </div>
 
+<?= ui_form_acao_post() ?>
 <?php require_once __DIR__ . '/footer.php'; ?>

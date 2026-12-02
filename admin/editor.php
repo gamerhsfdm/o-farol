@@ -423,7 +423,7 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
             <?php if (!empty($noticia['slug']) && $noticia['status'] === 'publicado'): ?>
               <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode((string)$noticia['slug']) ?>" target="_blank" rel="noopener" class="dropdown__item"><?= ui_icon('eye', 'ic--sm') ?> Ver no portal</a>
             <?php endif; ?>
-            <a href="<?= BASE_URL ?>/admin/noticia-duplicar.php?id=<?= $id ?>&csrf_token=<?= csrf_token() ?>" class="dropdown__item"><?= ui_icon('copy', 'ic--sm') ?> Duplicar matéria</a>
+            <?= ui_acao_post('duplicar', (int)$id, ui_icon('copy', 'ic--sm') . ' Duplicar matéria', 'dropdown__item', ['formaction' => BASE_URL . '/admin/noticia-duplicar.php', 'style' => 'width:100%;border:0;background:transparent;text-align:left;cursor:pointer;font:inherit']) ?>
             <a href="<?= BASE_URL ?>/admin/history.php?id=<?= $id ?>" class="dropdown__item"><?= ui_icon('history', 'ic--sm') ?> Histórico de versões</a>
             <?php if ($status_atual_bd === 'revisao' && can('noticias.editar_todas')): ?>
               <button type="button" id="btn-devolver-ajustes" class="dropdown__item" style="width:100%;border:0;background:transparent;text-align:left"><?= ui_icon('restore', 'ic--sm') ?> Devolver para ajustes</button>
@@ -870,6 +870,7 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
     </div>
   </footer>
 </form>
+<?= ui_form_acao_post() ?>
 
 <!-- Barra flutuante de seleção -->
 <div id="ed-float-bar" class="ed-float-bar" role="toolbar" aria-label="Formatação rápida">

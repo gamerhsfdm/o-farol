@@ -11,12 +11,12 @@ $pdo = getDBConnection();
 $mensagem = '';
 $erro = '';
 
-// Download (GET com token) — antes de qualquer saída
-if (isset($_GET['baixar'])) {
-    if (!verify_csrf($_GET['csrf_token'] ?? '')) {
+// Download (POST com token) — antes de qualquer saída
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['baixar'])) {
+    if (!verify_csrf($_POST['csrf_token'] ?? '')) {
         $erro = 'Sessão inválida ou expirada. Tente novamente.';
     } else {
-        $caminho = farol_caminho_backup((string)$_GET['baixar']);
+        $caminho = farol_caminho_backup((string)$_POST['baixar']);
         if ($caminho === null) {
             $erro = 'Backup não encontrado.';
         } else {
@@ -149,7 +149,11 @@ $problemas = count(array_filter($checks, static fn($c) => $c[1] !== 'ok'));
                 <td class="t-nowrap"><?= e(farol_formatar_bytes($b['tamanho'])) ?></td>
                 <td class="t-nowrap muted"><?= e(date('d/m/Y H:i', $b['data'])) ?></td>
                 <td class="t-right t-nowrap">
-                  <a class="btn btn--sm" href="?baixar=<?= urlencode($b['nome']) ?>&csrf_token=<?= csrf_token() ?>"><?= ui_icon('download', 'ic--sm') ?> Baixar</a>
+                  <form method="POST" style="display:inline" data-no-loading>
+                    <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>">
+                    <input type="hidden" name="baixar" value="<?= e($b['nome']) ?>">
+                    <button type="submit" class="btn btn--sm"><?= ui_icon('download', 'ic--sm') ?> Baixar</button>
+                  </form>
                   <form method="POST" style="display:inline" onsubmit="return confirm('Excluir este backup definitivamente?');">
                     <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>">
                     <input type="hidden" name="acao" value="excluir">

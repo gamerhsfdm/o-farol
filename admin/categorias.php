@@ -11,6 +11,7 @@ require_once __DIR__ . '/header.php';
 $pdo = getDBConnection();
 $mensagem = '';
 $erro = '';
+farol_flash_ler($mensagem, $erro);
 $erro_carga = '';
 $selected_cat_id = (int)($_GET['cat_id'] ?? $_POST['cat_id'] ?? 0);
 
@@ -74,19 +75,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['editar_categoria'])) 
 }
 
 // Alternar status da categoria (Ativar/Ocultar)
-if (isset($_GET['toggle_id']) && $pdo) {
-    if (!verify_csrf($_GET['csrf_token'] ?? '')) {
+$ap = farol_acao_post();
+if ($ap && $ap['acao'] === 'alternar' && $pdo) {
+    if (!$ap['csrf_ok']) {
         $erro = "Sessão inválida ou expirada. Tente novamente.";
     } else {
         try {
-            $idToggle = (int)$_GET['toggle_id'];
+            $idToggle = $ap['id'];
             $stmt = $pdo->prepare("UPDATE categorias SET ativo = NOT ativo WHERE id = ?");
             $stmt->execute([$idToggle]);
             if ($selected_cat_id <= 0) {
                 $selected_cat_id = $idToggle;
             }
             log_audit('toggle_categoria', 'categorias', $idToggle, "Status da categoria #{$idToggle} alternado");
-            $mensagem = "Status da categoria atualizado com sucesso!";
+            farol_flash('ok', "Status da categoria atualizado com sucesso!");
+            farol_redirecionar_mesma_pagina();
         } catch (Exception $e) {
             $erro = "Não foi possível atualizar o status da categoria.";
         }
@@ -213,9 +216,7 @@ if ($pdo && $cat_atual) {
             <button type="button" class="btn btn--sm" data-modal-open="modal-editar-categoria">
               <?= ui_icon('sliders', 'ic--sm') ?> Editar categoria
             </button>
-            <a href="?toggle_id=<?= (int)$cat_atual['id'] ?>&cat_id=<?= (int)$cat_atual['id'] ?>&csrf_token=<?= csrf_token() ?>" class="btn btn--sm btn--ghost">
-              <?= $cat_atual['ativo'] ? 'Ocultar' : 'Ativar' ?>
-            </a>
+            <?= ui_acao_post('alternar', (int)$cat_atual['id'], $cat_atual['ativo'] ? 'Ocultar' : 'Ativar', 'btn btn--sm btn--ghost') ?>
             <a href="<?= BASE_URL ?>/categoria.php?slug=<?= urlencode($cat_atual['slug']) ?>" target="_blank" rel="noopener" class="icon-btn icon-btn--sm icon-btn--line" title="Ver editoria no portal" aria-label="Ver no portal">
               <?= ui_icon('external', 'ic--sm') ?>
             </a>
@@ -349,4 +350,5 @@ if ($pdo && $cat_atual) {
 </div>
 <?php endif; ?>
 
+<?= ui_form_acao_post() ?>
 <?php require_once __DIR__ . '/footer.php'; ?>

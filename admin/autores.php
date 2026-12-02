@@ -11,6 +11,7 @@ require_once __DIR__ . '/header.php';
 $pdo = getDBConnection();
 $mensagem = '';
 $erro = '';
+farol_flash_ler($mensagem, $erro);
 $erro_carga = '';
 
 // Processar cadastro de novo autor via POST
@@ -44,16 +45,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['cadastrar_autor'])) {
 }
 
 // Alternar status ativo/inativo
-if (isset($_GET['toggle_id']) && $pdo) {
-    if (!verify_csrf($_GET['csrf_token'] ?? '')) {
+$ap = farol_acao_post();
+if ($ap && $ap['acao'] === 'alternar' && $pdo) {
+    if (!$ap['csrf_ok']) {
         $erro = "Sessão inválida ou expirada. Tente novamente.";
     } else {
         try {
-            $idToggle = (int)$_GET['toggle_id'];
+            $idToggle = $ap['id'];
             $stmt = $pdo->prepare("UPDATE autores SET ativo = NOT ativo WHERE id = ?");
             $stmt->execute([$idToggle]);
             log_audit('toggle_autor', 'autores', $idToggle, "Status do autor #{$idToggle} alternado");
-            $mensagem = "Status do membro atualizado com sucesso!";
+            farol_flash('ok', "Status do membro atualizado com sucesso!");
+            farol_redirecionar_mesma_pagina();
         } catch (Exception $e) {
             $erro = "Não foi possível atualizar o status do autor.";
         }
@@ -202,9 +205,7 @@ if ($pdo) {
         <div class="member-card__foot">
           <span class="strong" style="color:var(--ink-2)"><?= e($membro['qtd']) ?></span>
           <span class="row" style="gap:6px">
-            <a href="?toggle_id=<?= (int)$membro['id'] ?>&csrf_token=<?= csrf_token() ?>" class="btn btn--sm btn--ghost">
-              <?= $membro['ativo'] ? 'Desativar' : 'Ativar' ?>
-            </a>
+            <?= ui_acao_post('alternar', (int)$membro['id'], $membro['ativo'] ? 'Desativar' : 'Ativar', 'btn btn--sm btn--ghost') ?>
             <a href="<?= BASE_URL ?>/admin/noticias.php?autor=<?= urlencode($membro['nome']) ?>" class="btn btn--sm">
               Reportagens &rarr;
             </a>
@@ -256,4 +257,5 @@ if ($pdo) {
   </form>
 </div>
 
+<?= ui_form_acao_post() ?>
 <?php require_once __DIR__ . '/footer.php'; ?>

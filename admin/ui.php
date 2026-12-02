@@ -255,3 +255,27 @@ function ui_date(?string $datetime, bool $withTime = true): string
     }
     return date($withTime ? 'd/m/Y H:i' : 'd/m/Y', $ts);
 }
+
+/**
+ * Formulário POST único da página (invisível). Os botões de ação ficam fora dele e se ligam
+ * a ele pelo atributo form="form-acao-post"; assim funcionam até dentro de outros formulários.
+ * Chame uma vez por página, antes do footer.
+ */
+function ui_form_acao_post(): string
+{
+    return '<form id="form-acao-post" method="post" action="" style="display:none">'
+        . '<input type="hidden" name="csrf_token" value="' . e(csrf_token()) . '"></form>';
+}
+
+/**
+ * Botão que executa uma ação por POST (substitui links GET que alteram dados).
+ * $conteudo é HTML (ícone + texto); $attrs aceita title, aria-label, data-confirm, formaction, style…
+ */
+function ui_acao_post(string $acao, int $id, string $conteudo, string $classes = 'btn btn--sm', array $attrs = []): string
+{
+    $html = '<button type="submit" form="form-acao-post" name="acao_post" value="' . e($acao . ':' . $id) . '" class="' . e($classes) . '"';
+    foreach ($attrs as $nome => $valor) {
+        $html .= ' ' . e((string)$nome) . '="' . e((string)$valor) . '"';
+    }
+    return $html . '>' . $conteudo . '</button>';
+}

@@ -1,4 +1,4 @@
-    </main>
+</main>
   </div> <!-- /.main -->
 
   <div class="toasts" id="toasts" aria-live="polite"></div>
@@ -160,6 +160,12 @@
       if (!a) { return; }
       e.preventDefault();
       askConfirm(a, function () { window.location.href = a.href; });
+    });
+    doc.addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-confirm]');
+      if (!b || !b.form) { return; }
+      e.preventDefault();
+      askConfirm(b, function () { if (b.form.requestSubmit) { b.form.requestSubmit(b); } else { b.form.submit(); } });
     });
     doc.addEventListener('submit', function (e) {
       var f = e.target;

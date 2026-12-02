@@ -200,3 +200,52 @@ function ui_date_simple(string $datetime): string
     $ts = strtotime($datetime);
     return $ts === false ? '' : date('d/m/Y H:i', $ts);
 }
+
+/**
+ * Lê uma ação enviada por botão POST do painel (valor "acao:id").
+ * Retorna null se não houve envio desse tipo; csrf_ok diz se o token é válido.
+ */
+function farol_acao_post(): ?array
+{
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || empty($_POST['acao_post'])) {
+        return null;
+    }
+    $partes = explode(':', (string)$_POST['acao_post'], 2);
+    return [
+        'acao' => preg_replace('/[^a-z_]/', '', (string)$partes[0]),
+        'id' => (int)($partes[1] ?? 0),
+        'csrf_ok' => verify_csrf((string)($_POST['csrf_token'] ?? '')),
+    ];
+}
+
+/** Guarda um aviso para a próxima página (padrão "enviar, redirecionar, mostrar"). */
+function farol_flash(string $tipo, string $msg): void
+{
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        $_SESSION['_flash'][$tipo] = $msg;
+    }
+}
+
+/** Preenche $ok / $erro com o aviso guardado (e apaga). Não altera se não houver aviso. */
+function farol_flash_ler(&$ok, &$erro): void
+{
+    $f = $_SESSION['_flash'] ?? [];
+    unset($_SESSION['_flash']);
+    if (!empty($f['ok'])) {
+        $ok = (string)$f['ok'];
+    }
+    if (!empty($f['erro'])) {
+        $erro = (string)$f['erro'];
+    }
+}
+
+/** Redireciona (GET) para a mesma página, para que F5 não repita a ação. */
+function farol_redirecionar_mesma_pagina(): void
+{
+    $alvo = str_replace(["\r", "\n"], '', (string)($_SERVER['REQUEST_URI'] ?? ''));
+    if (!preg_match('#^/(?!/)#', $alvo)) {
+        $alvo = BASE_URL . '/admin/';
+    }
+    header('Location: ' . $alvo);
+    exit;
+}
