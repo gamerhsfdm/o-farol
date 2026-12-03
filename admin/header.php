@@ -222,11 +222,14 @@ $crumb = isset($admin_breadcrumb) ? (string)$admin_breadcrumb : (string)($admin_
 
       <div class="topbar__spacer"></div>
 
-      <form class="topbar__search" action="<?= BASE_URL ?>/admin/noticias.php" method="GET" role="search">
+      <button type="button" class="topbar__search" data-global-search-open aria-label="Abrir busca global">
         <?= ui_icon('search') ?>
-        <input type="search" name="q" placeholder="Buscar notícias…" aria-label="Buscar notícias" data-global-search autocomplete="off">
+        <span class="topbar__search-txt">Buscar no painel…</span>
         <span class="kbd" aria-hidden="true">/</span>
-      </form>
+      </button>
+      <button type="button" class="icon-btn topbar__search-btn" data-global-search-open aria-label="Buscar no painel">
+        <?= ui_icon('search') ?>
+      </button>
 
       <!-- Notificações (pendências reais da redação) -->
       <div class="dropdown" data-dropdown>

@@ -111,13 +111,11 @@ $js_version = (int)@filemtime(__DIR__ . '/../assets/js/portal.js');
       </a>
 
       <div class="nav__right">
-        <form class="nav__search" action="<?= BASE_URL ?>/busca.php" method="GET" role="search">
-          <label class="visually-hidden" for="nav-busca">Buscar no acervo</label>
-          <input type="search" id="nav-busca" name="q" placeholder="Buscar reportagens..." autocomplete="off">
-          <button type="submit" aria-label="Buscar">
-            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
-          </button>
-        </form>
+        <button type="button" class="nav__search-trigger" data-portal-search-open aria-label="Buscar reportagens">
+          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+          <span>Buscar reportagens…</span>
+          <kbd aria-hidden="true">/</kbd>
+        </button>
 
         <a href="<?= BASE_URL ?>/enviar-pauta.php" class="nav__cta">
           <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
@@ -125,7 +123,7 @@ $js_version = (int)@filemtime(__DIR__ . '/../assets/js/portal.js');
         </a>
       </div>
 
-      <button type="button" class="nav__searchbtn" id="btn-mobile-search" aria-label="Buscar no acervo" aria-controls="mobile-menu">
+      <button type="button" class="nav__searchbtn" id="btn-mobile-search" data-portal-search-open aria-label="Buscar no acervo">
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
       </button>
     </div>
@@ -153,11 +151,10 @@ $js_version = (int)@filemtime(__DIR__ . '/../assets/js/portal.js');
     <!-- Menu móvel -->
     <div id="mobile-menu" class="drawer" hidden>
       <div class="container-farol">
-        <form class="drawer__search" action="<?= BASE_URL ?>/busca.php" method="GET" role="search">
-          <label class="visually-hidden" for="drawer-busca">Buscar no acervo</label>
-          <input type="search" id="drawer-busca" name="q" placeholder="Buscar reportagens, temas..." autocomplete="off">
-          <button type="submit" class="btn btn--primary">Buscar</button>
-        </form>
+        <button type="button" class="btn btn--outline" data-portal-search-open style="width:100%;justify-content:flex-start;gap:8px;margin-bottom:8px;">
+          <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+          Buscar reportagens, temas...
+        </button>
         <a href="<?= BASE_URL ?>/index.php" class="<?= $current_page === 'index.php' ? 'is-active' : '' ?>">Início</a>
         <?php foreach ($categorias as $cat): ?>
           <a href="<?= BASE_URL ?>/categoria.php?slug=<?= urlencode($cat['slug']) ?>" class="<?= $current_cat === $cat['slug'] ? 'is-active' : '' ?>"><?= e(category_label($cat['nome'])) ?></a>

@@ -49,7 +49,7 @@ $footer_lines = static fn(?string $text): array => array_values(array_filter(arr
           <h5>Navegação</h5>
           <ul>
             <li><a href="<?= BASE_URL ?>/index.php">Capa</a></li>
-            <li><a href="<?= BASE_URL ?>/busca.php">Buscar no acervo</a></li>
+            <li><a href="#" data-portal-search-open>Buscar no acervo</a></li>
             <li><a href="<?= BASE_URL ?>/enviar-pauta.php">Sugerir pauta</a></li>
           </ul>
         </nav>
@@ -139,7 +139,251 @@ $footer_lines = static fn(?string $text): array => array_values(array_filter(arr
     </div>
   </div>
 
+  <!-- Busca global do portal -->
+  <div class="portal-search" id="portal-search-modal" role="dialog" aria-modal="true" aria-labelledby="portal-search-title" hidden>
+    <div class="portal-search__panel">
+      <div class="portal-search__head">
+        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+        <input type="search" id="portal-search-input" role="combobox" aria-expanded="true"
+               aria-controls="portal-search-list" aria-activedescendant=""
+               placeholder="Buscar reportagens, temas ou editorias…" autocomplete="off">
+        <button type="button" class="portal-search__esc" data-portal-search-close>Esc</button>
+      </div>
+
+      <div class="portal-search__list" id="portal-search-list" role="listbox" aria-label="Resultados e editorias">
+        <span id="portal-search-title" class="visually-hidden">Busca global no jornal</span>
+
+        <div class="portal-search__group" id="ps-group-results" hidden>
+          <div class="portal-search__gtitle">Reportagens e conteúdos</div>
+          <div id="ps-results-list"></div>
+        </div>
+        <div class="portal-search__empty" id="ps-empty" hidden style="padding:20px 14px;text-align:center;color:var(--muted,#64748b);font-size:.875rem;">
+          Nenhum resultado encontrado para “<strong data-ps-term></strong>”.
+        </div>
+
+        <div class="portal-search__group" data-ps-group="Ações rápidas">
+          <div class="portal-search__gtitle">Ações rápidas</div>
+          <a class="portal-search__opt" role="option" id="ps-quick-0" href="<?= BASE_URL ?>/index.php" data-ps-text="Capa do jornal início">
+            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M3 12l9-9 9 9M5 10v10h14V10"/></svg>
+            <span class="portal-search__label"><span>Capa do jornal</span><small>Voltar para a página principal</small></span>
+            <kbd class="portal-search__enter">↵</kbd>
+          </a>
+          <a class="portal-search__opt" role="option" id="ps-quick-1" href="<?= BASE_URL ?>/enviar-pauta.php" data-ps-text="Sugerir pauta enviar ideia">
+            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M12 4v16m8-8H4"/></svg>
+            <span class="portal-search__label"><span>Sugerir pauta</span><small>Envie uma ideia de reportagem para a redação</small></span>
+            <kbd class="portal-search__enter">↵</kbd>
+          </a>
+        </div>
+
+        <?php
+        $ps_cats = $nav_cats ?? ($cats ?? []);
+        if (!empty($ps_cats) && is_array($ps_cats)):
+        ?>
+        <div class="portal-search__group" data-ps-group="Editorias">
+          <div class="portal-search__gtitle">Editorias</div>
+          <div class="portal-search__grid">
+            <?php foreach ($ps_cats as $c_idx => $cat): ?>
+              <a class="portal-search__opt" role="option" id="ps-cat-<?= (int)$c_idx ?>"
+                 href="<?= BASE_URL ?>/categoria.php?slug=<?= urlencode((string)$cat['slug']) ?>"
+                 data-ps-text="<?= e((string)$cat['nome'] . ' editoria') ?>">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M4 6h16M4 12h16M4 18h10"/></svg>
+                <span class="portal-search__label"><span><?= e(function_exists('category_label') ? category_label((string)$cat['nome']) : (string)$cat['nome']) ?></span></span>
+                <kbd class="portal-search__enter">↵</kbd>
+              </a>
+            <?php endforeach; ?>
+          </div>
+        </div>
+        <?php endif; ?>
+      </div>
+
+      <div class="portal-search__foot">
+        <span><kbd>↑</kbd><kbd>↓</kbd> navegar</span>
+        <span><kbd>↵</kbd> abrir</span>
+        <span><kbd>Esc</kbd> fechar</span>
+      </div>
+    </div>
+  </div>
+
+  <?php
+  $ps_items = [];
+  if (function_exists('getDBConnection')) {
+      try {
+          $ps_pdo = getDBConnection();
+          $ps_stmt = $ps_pdo->query("
+              SELECT n.titulo, n.slug, n.subtitulo, n.chapeu, c.nome AS categoria
+              FROM noticias n
+              LEFT JOIN categorias c ON c.id = n.categoria_id
+              WHERE n.status = 'publicado'
+              ORDER BY n.publicado_em DESC
+              LIMIT 120
+          ");
+          foreach ($ps_stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+              $ps_items[] = [
+                  't' => (string)$r['titulo'],
+                  's' => (string)($r['subtitulo'] ?: ($r['categoria'] ?? '')),
+                  'u' => BASE_URL . '/noticia.php?slug=' . urlencode((string)$r['slug']),
+                  'k' => trim(($r['chapeu'] ?? '') . ' ' . ($r['categoria'] ?? '') . ' ' . ($r['subtitulo'] ?? '')),
+              ];
+          }
+          try {
+              $ps_proc = $ps_pdo->query("SELECT titulo, descricao FROM processos_seletivos ORDER BY id DESC LIMIT 30");
+              foreach ($ps_proc->fetchAll(PDO::FETCH_ASSOC) as $p) {
+                  $ps_items[] = [
+                      't' => (string)$p['titulo'],
+                      's' => 'Processo seletivo',
+                      'u' => BASE_URL . '/processos-seletivos.php',
+                      'k' => 'processo seletivo edital selecao ' . ($p['descricao'] ?? ''),
+                  ];
+              }
+          } catch (Throwable $e) {}
+      } catch (Throwable $e) {}
+  }
+  ?>
+  <script type="application/json" id="ps-index-data"><?= json_encode($ps_items, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?></script>
   <script src="<?= BASE_URL ?>/assets/js/portal.js?v=<?= $js_version ?>"></script>
+  <script>
+  (function () {
+    'use strict';
+    var doc = document, body = doc.body;
+    var modal = doc.getElementById('portal-search-modal');
+    var input = doc.getElementById('portal-search-input');
+    var list  = doc.getElementById('portal-search-list');
+    var qGroup = doc.getElementById('ps-group-results');
+    var qList  = doc.getElementById('ps-results-list');
+    var emptyEl = doc.getElementById('ps-empty');
+    var idxData = [];
+    try { idxData = JSON.parse((doc.getElementById('ps-index-data') || {}).textContent || '[]'); } catch (e) {}
+    if (!modal || !input || !list) return;
+
+    var prevFocus = null, activeIdx = -1;
+    function norm(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+    function visibleOpts() {
+      return Array.prototype.filter.call(list.querySelectorAll('.portal-search__opt'), function (el) {
+        var grp = el.closest('.portal-search__group');
+        return !el.hidden && (!grp || !grp.hidden);
+      });
+    }
+    function setActive(idx) {
+      var opts = visibleOpts();
+      opts.forEach(function (o) { o.classList.remove('is-active'); o.setAttribute('aria-selected', 'false'); });
+      if (!opts.length) { activeIdx = -1; input.setAttribute('aria-activedescendant', ''); return; }
+      activeIdx = ((idx % opts.length) + opts.length) % opts.length;
+      var cur = opts[activeIdx];
+      cur.classList.add('is-active');
+      cur.setAttribute('aria-selected', 'true');
+      input.setAttribute('aria-activedescendant', cur.id || '');
+      cur.scrollIntoView({ block: 'nearest' });
+    }
+    function filter() {
+      var raw = input.value.trim();
+      var words = norm(raw).split(/\s+/).filter(Boolean);
+      if (qList) qList.innerHTML = '';
+      if (qGroup) qGroup.hidden = true;
+      if (raw && words.length && qGroup && qList) {
+        var matches = idxData.filter(function (item) {
+          var hay = norm(item.t + ' ' + item.s + ' ' + item.k);
+          return words.every(function (w) { return hay.indexOf(w) !== -1; });
+        }).slice(0, 8);
+        if (matches.length) {
+          matches.forEach(function (item, idx) {
+            var a = doc.createElement('a');
+            a.className = 'portal-search__opt';
+            a.setAttribute('role', 'option');
+            a.id = 'ps-res-' + idx;
+            a.href = item.u;
+            a.innerHTML = '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2"/></svg>';
+            var lbl = doc.createElement('span');
+            lbl.className = 'portal-search__label';
+            var sp = doc.createElement('span');
+            sp.textContent = item.t;
+            lbl.appendChild(sp);
+            if (item.s) {
+              var sm = doc.createElement('small');
+              sm.textContent = item.s;
+              lbl.appendChild(sm);
+            }
+            a.appendChild(lbl);
+            var kbd = doc.createElement('kbd');
+            kbd.className = 'portal-search__enter';
+            kbd.textContent = '↵';
+            a.appendChild(kbd);
+            qList.appendChild(a);
+          });
+          qGroup.hidden = false;
+        }
+      }
+      var anyGroupVisible = qGroup && !qGroup.hidden;
+      list.querySelectorAll('[data-ps-group]').forEach(function (grp) {
+        var any = false;
+        grp.querySelectorAll('.portal-search__opt').forEach(function (opt) {
+          var hay = norm(opt.getAttribute('data-ps-text'));
+          var match = words.every(function (w) { return hay.indexOf(w) !== -1; });
+          opt.hidden = !match;
+          if (match) any = true;
+        });
+        grp.hidden = !any;
+        if (any) anyGroupVisible = true;
+      });
+      if (emptyEl) {
+        emptyEl.hidden = !raw || anyGroupVisible;
+        if (!emptyEl.hidden) {
+          emptyEl.querySelectorAll('[data-ps-term]').forEach(function (el) { el.textContent = raw; });
+        }
+      }
+      setActive(0);
+    }
+    function open() {
+      prevFocus = doc.activeElement;
+      modal.hidden = false;
+      body.style.overflow = 'hidden';
+      input.value = '';
+      filter();
+      input.focus();
+    }
+    function close() {
+      if (modal.hidden) return;
+      modal.hidden = true;
+      body.style.overflow = '';
+      if (prevFocus && prevFocus.focus) prevFocus.focus();
+    }
+
+    doc.addEventListener('click', function (e) {
+      if (e.target.closest('[data-portal-search-open]')) { e.preventDefault(); open(); return; }
+      if (e.target.closest('[data-portal-search-close]') || e.target === modal) { close(); }
+    });
+    modal.addEventListener('mousedown', function (e) {
+      if (e.target !== input && !e.target.closest('a')) e.preventDefault();
+    });
+    list.addEventListener('mouseover', function (e) {
+      var opt = e.target.closest('.portal-search__opt');
+      if (!opt) return;
+      var idx = visibleOpts().indexOf(opt);
+      if (idx !== -1) setActive(idx);
+    });
+    input.addEventListener('input', filter);
+    input.addEventListener('keydown', function (e) {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey)) { e.preventDefault(); setActive(activeIdx + 1); }
+      else if (e.key === 'ArrowUp' || (e.key === 'Tab' && e.shiftKey)) { e.preventDefault(); setActive(activeIdx - 1); }
+      else if (e.key === 'Enter') {
+        var opts = visibleOpts();
+        if (opts[activeIdx]) { e.preventDefault(); opts[activeIdx].click(); }
+      }
+    });
+    doc.addEventListener('keydown', function (e) {
+      var tag = (e.target.tagName || '').toLowerCase();
+      var typing = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable;
+      if (e.key === '/' && !typing) { e.preventDefault(); open(); return; }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (modal.hidden) open(); else close();
+        return;
+      }
+      if (e.key === 'Escape' && !modal.hidden) { close(); }
+    });
+    window.addEventListener('pageshow', function (e) { if (e.persisted) close(); });
+  })();
+  </script>
 
 </body>
 </html>
