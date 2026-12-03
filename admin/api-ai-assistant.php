@@ -526,6 +526,77 @@ $instrucoes_tipo = match($tipo_conteudo) {
     default            => 'Gere um texto adequado ao tipo de conteúdo solicitado.',
 };
 
+if ($tipo_conteudo === 'revisao_editorial') {
+    $prompt = <<<PROMPT
+Você é um Editor-Chefe experiente de jornalismo escolar brasileiro.
+
+CONTEXTO DO JORNAL:
+{$contexto_jornal}
+
+TAREFA: Faça uma revisão editorial construtiva do texto abaixo (título + corpo) sem reescrever a matéria inteira.
+Aponte de 3 a 5 observações objetivas sobre: clareza do lide, coesão, possíveis lacunas de informação (quem/quando/onde), tom jornalístico e pontuação/ortografia.
+
+TEXTO PARA REVISÃO:
+{$texto_existente}
+
+FORMATO DE RESPOSTA (JSON puro, sem markdown, sem ```json):
+{
+  "pontos": [
+    "Ponto 1 objetivo e construtivo",
+    "Ponto 2 objetivo e construtivo"
+  ]
+}
+PROMPT;
+    $res = chamarGemini($prompt, $api_key, 0.35);
+    if (!$res['sucesso']) {
+        http_response_code(502);
+        echo json_encode(['sucesso' => false, 'erro' => $res['erro']]);
+        exit;
+    }
+    $dados = extrairJsonGemini($res['texto']);
+    if (!$dados || empty($dados['pontos']) || !is_array($dados['pontos'])) {
+        echo json_encode(['sucesso' => false, 'erro' => 'Não foi possível gerar a revisão editorial.']);
+        exit;
+    }
+    echo json_encode(['sucesso' => true, 'pontos' => array_slice(array_map('strval', $dados['pontos']), 0, 5)], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+if ($tipo_conteudo === 'seo_completo') {
+    $prompt = <<<PROMPT
+Você é um especialista em SEO para jornalismo escolar brasileiro.
+
+TAREFA: Com base no título e no conteúdo abaixo, gere uma meta description (entre 130 e 155 caracteres) e de 5 a 7 palavras-chave separadas por vírgula.
+
+CONTEÚDO:
+{$assunto}
+{$informacoes}
+
+FORMATO DE RESPOSTA (JSON puro, sem markdown, sem ```json):
+{
+  "meta_description": "Resumo atrativo para buscadores...",
+  "keywords": "palavra1, palavra2, palavra3, palavra4, palavra5"
+}
+PROMPT;
+    $res = chamarGemini($prompt, $api_key, 0.3);
+    if (!$res['sucesso']) {
+        http_response_code(502);
+        echo json_encode(['sucesso' => false, 'erro' => $res['erro']]);
+        exit;
+    }
+    $dados = extrairJsonGemini($res['texto']);
+    if (!$dados || empty($dados['meta_description'])) {
+        echo json_encode(['sucesso' => false, 'erro' => 'Não foi possível gerar os dados de SEO.']);
+        exit;
+    }
+    echo json_encode([
+        'sucesso' => true,
+        'meta_description' => (string)$dados['meta_description'],
+        'keywords' => (string)($dados['keywords'] ?? ''),
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
 // ---- Monta o prompt ----
 if ($modo === 'gerar') {
     $prompt = <<<PROMPT

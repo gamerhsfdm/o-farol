@@ -49,6 +49,7 @@ $footer_lines = static fn(?string $text): array => array_values(array_filter(arr
           <h5>Navegação</h5>
           <ul>
             <li><a href="<?= BASE_URL ?>/index.php">Capa</a></li>
+            <li><a href="<?= BASE_URL ?>/edicoes.php">Edições e Dossiês</a></li>
             <li><a href="#" data-portal-search-open>Buscar no acervo</a></li>
             <li><a href="<?= BASE_URL ?>/enviar-pauta.php">Sugerir pauta</a></li>
           </ul>
@@ -168,7 +169,12 @@ $footer_lines = static fn(?string $text): array => array_values(array_filter(arr
             <span class="portal-search__label"><span>Capa do jornal</span><small>Voltar para a página principal</small></span>
             <kbd class="portal-search__enter">↵</kbd>
           </a>
-          <a class="portal-search__opt" role="option" id="ps-quick-1" href="<?= BASE_URL ?>/enviar-pauta.php" data-ps-text="Sugerir pauta enviar ideia">
+          <a class="portal-search__opt" role="option" id="ps-quick-1" href="<?= BASE_URL ?>/edicoes.php" data-ps-text="Edições digitais dossiês especiais">
+            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2"/></svg>
+            <span class="portal-search__label"><span>Edições &amp; Dossiês</span><small>Cadernos especiais e números completos</small></span>
+            <kbd class="portal-search__enter">↵</kbd>
+          </a>
+          <a class="portal-search__opt" role="option" id="ps-quick-2" href="<?= BASE_URL ?>/enviar-pauta.php" data-ps-text="Sugerir pauta enviar ideia">
             <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M12 4v16m8-8H4"/></svg>
             <span class="portal-search__label"><span>Sugerir pauta</span><small>Envie uma ideia de reportagem para a redação</small></span>
             <kbd class="portal-search__enter">↵</kbd>

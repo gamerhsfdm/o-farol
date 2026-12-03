@@ -104,3 +104,20 @@ if ($action === 'toggle' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     exit;
 }
+
+if ($action === 'delete' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!verify_csrf($_POST['csrf_token'] ?? '')) {
+        echo json_encode(['sucesso' => false, 'erro' => 'CSRF inválido']);
+        exit;
+    }
+
+    $nota_id = (int)($_POST['nota_id'] ?? 0);
+    try {
+        $stmt = $pdo->prepare("DELETE FROM noticia_notas WHERE id = ? AND noticia_id = ?");
+        $stmt->execute([$nota_id, $noticia_id]);
+        echo json_encode(['sucesso' => true]);
+    } catch (Exception $e) {
+        echo json_encode(['sucesso' => false, 'erro' => farol_erro_seguro($e, 'Falha interna. Tente novamente.')]);
+    }
+    exit;
+}

@@ -183,7 +183,8 @@ function ui_alerts(string $ok = '', string $bad = '', string $warn = ''): string
         if ($text === '') {
             continue;
         }
-        $html .= '<div class="alert alert--' . $tone . '" role="' . ($tone === 'ok' ? 'status' : 'alert') . '">'
+        $toastAttr = ($tone === 'ok') ? ' data-toast="ok"' : (($tone === 'bad') ? ' data-toast="erro"' : '');
+        $html .= '<div class="alert alert--' . $tone . '" role="' . ($tone === 'ok' ? 'status' : 'alert') . '"' . $toastAttr . '>'
             . ui_icon($icon)
             . '<div class="alert__text">' . htmlspecialchars($text, ENT_QUOTES, 'UTF-8') . '</div>'
             . '<button type="button" class="alert__close" data-dismiss aria-label="Fechar aviso">' . ui_icon('x', 'ic--sm') . '</button>'

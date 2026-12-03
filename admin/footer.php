@@ -192,15 +192,224 @@
     });
 
     /* ---- Toasts ---- */
-    window.farolToast = function (msg) {
-      var box = doc.getElementById('toasts');
-      var t = doc.createElement('div');
-      t.className = 'toast';
-      t.setAttribute('role', 'status');
-      t.textContent = msg;
-      box.appendChild(t);
-      setTimeout(function () { t.remove(); }, 3500);
+    var TOAST_SVGS = {
+      sucesso: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9 12l2 2 4-4"/></svg>',
+      erro:    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
+      aviso:   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
+      info:    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>'
     };
+    var TOAST_CLOSE_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+    var recentToasts = [];
+
+    function removeToast(el) {
+      if (!el || el._leaving) return;
+      el._leaving = true;
+      if (el._timer) clearTimeout(el._timer);
+      el.classList.add('is-leaving');
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 170);
+    }
+
+    function showToast(msg, opts) {
+      var box = doc.getElementById('toasts');
+      if (!box) return;
+      opts = opts || {};
+      var text = String(msg || '').trim();
+      var tipo = opts.tipo || '';
+      if (!tipo) {
+        tipo = /^⚠️/.test(text) ? 'aviso' : 'sucesso';
+      }
+      text = text.replace(/^[\s]*(?:⚠️|✨)\s*/u, '');
+      if (!text) return;
+
+      var now = Date.now();
+      recentToasts = recentToasts.filter(function (r) { return now - r.ts < 2000 && r.el.parentNode; });
+      for (var i = 0; i < recentToasts.length; i++) {
+        if (recentToasts[i].key === tipo + '|' + text) {
+          var rec = recentToasts[i];
+          rec.count += 1;
+          rec.ts = now;
+          var cnt = rec.el.querySelector('.toast__count');
+          if (!cnt) {
+            cnt = doc.createElement('span');
+            cnt.className = 'toast__count';
+            rec.el.querySelector('.toast__msg').appendChild(cnt);
+          }
+          cnt.textContent = '×' + rec.count;
+          return;
+        }
+      }
+
+      while (box.children.length >= 4) {
+        removeToast(box.firstElementChild);
+      }
+
+      var dur = typeof opts.duracao === 'number' ? opts.duracao : (tipo === 'aviso' ? 6000 : (tipo === 'erro' ? 0 : 4000));
+      var t = doc.createElement('div');
+      t.className = 'toast toast--' + tipo;
+      t.setAttribute('role', tipo === 'erro' ? 'alert' : 'status');
+
+      var ico = doc.createElement('div');
+      ico.className = 'toast__ico';
+      ico.innerHTML = TOAST_SVGS[tipo] || TOAST_SVGS.sucesso;
+      t.appendChild(ico);
+
+      var bodyEl = doc.createElement('div');
+      bodyEl.className = 'toast__body';
+      if (opts.titulo) {
+        var tit = doc.createElement('div');
+        tit.className = 'toast__title';
+        tit.textContent = String(opts.titulo);
+        bodyEl.appendChild(tit);
+      }
+      var msgEl = doc.createElement('div');
+      msgEl.className = 'toast__msg';
+      msgEl.textContent = text;
+      bodyEl.appendChild(msgEl);
+
+      if (opts.acao && opts.acao.rotulo) {
+        var act = opts.acao.href ? doc.createElement('a') : doc.createElement('button');
+        act.className = 'toast__action';
+        act.textContent = String(opts.acao.rotulo);
+        if (opts.acao.href) {
+          act.href = opts.acao.href;
+        } else {
+          act.type = 'button';
+          act.addEventListener('click', function () {
+            if (typeof opts.acao.onClick === 'function') opts.acao.onClick();
+            removeToast(t);
+          });
+        }
+        bodyEl.appendChild(act);
+      }
+      t.appendChild(bodyEl);
+
+      var btnClose = doc.createElement('button');
+      btnClose.type = 'button';
+      btnClose.className = 'toast__close';
+      btnClose.setAttribute('aria-label', 'Fechar notificação');
+      btnClose.innerHTML = TOAST_CLOSE_SVG;
+      btnClose.addEventListener('click', function () { removeToast(t); });
+      t.appendChild(btnClose);
+
+      if (dur > 0) {
+        var bar = doc.createElement('div');
+        bar.className = 'toast__bar';
+        bar.style.animationDuration = dur + 'ms';
+        t.appendChild(bar);
+
+        var remaining = dur, started = Date.now();
+        var startTimer = function () {
+          started = Date.now();
+          t._timer = setTimeout(function () { removeToast(t); }, remaining);
+        };
+        var pauseTimer = function () {
+          if (t._timer) { clearTimeout(t._timer); t._timer = null; }
+          remaining = Math.max(0, remaining - (Date.now() - started));
+        };
+        t.addEventListener('mouseenter', pauseTimer);
+        t.addEventListener('mouseleave', startTimer);
+        t.addEventListener('focusin', pauseTimer);
+        t.addEventListener('focusout', startTimer);
+        startTimer();
+      }
+
+      box.appendChild(t);
+      recentToasts.push({ key: tipo + '|' + text, ts: now, count: 1, el: t });
+    }
+
+    window.farolToast = showToast;
+    window.farolToast.sucesso = function (m, o) { showToast(m, Object.assign({}, o, { tipo: 'sucesso' })); };
+    window.farolToast.erro    = function (m, o) { showToast(m, Object.assign({}, o, { tipo: 'erro' })); };
+    window.farolToast.aviso   = function (m, o) { showToast(m, Object.assign({}, o, { tipo: 'aviso' })); };
+    window.farolToast.info    = function (m, o) { showToast(m, Object.assign({}, o, { tipo: 'info' })); };
+
+    /* Converte .alert[data-toast] vindos do servidor */
+    doc.querySelectorAll('.alert[data-toast]').forEach(function (al) {
+      var kind = al.getAttribute('data-toast') === 'erro' ? 'erro' : 'sucesso';
+      var txtEl = al.querySelector('.alert__text');
+      var txt = txtEl ? txtEl.textContent.trim() : '';
+      if (txt) showToast(txt, { tipo: kind });
+      al.remove();
+    });
+
+    /* ---- Parte B: Notificações ao vivo (polling 60s) ---- */
+    (function () {
+      var lastCounts = null, delay = 60000, timer = null;
+      var page = (location.pathname.split('/').pop() || '').toLowerCase();
+      function updateBadges(d) {
+        var bellBadge = doc.querySelector('.icon-btn__badge');
+        if (bellBadge) {
+          bellBadge.textContent = d.total > 99 ? '99+' : String(d.total);
+          bellBadge.style.display = d.total > 0 ? '' : 'none';
+        }
+        var map = {
+          'pautas.php': d.pautas + d.atrasadas,
+          'comentarios.php': d.comentarios,
+          'noticias.php': d.revisao,
+          'users.php': d.cadastros
+        };
+        Object.keys(map).forEach(function (href) {
+          var link = doc.querySelector('.nav-item[href$="/' + href + '"]');
+          if (!link) return;
+          var nc = link.querySelector('.nav-count');
+          if (map[href] > 0) {
+            if (!nc) {
+              nc = doc.createElement('span');
+              nc.className = 'nav-count';
+              link.appendChild(nc);
+            }
+            nc.textContent = String(map[href]);
+          } else if (nc) {
+            nc.remove();
+          }
+        });
+      }
+      function poll() {
+        if (doc.visibilityState !== 'visible' || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+          timer = setTimeout(poll, delay);
+          return;
+        }
+        fetch('<?= BASE_URL ?>/admin/api-notificacoes.php', { credentials: 'same-origin' })
+          .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+          .then(function (d) {
+            delay = 60000;
+            updateBadges(d);
+            if (lastCounts !== null) {
+              if (d.comentarios > lastCounts.comentarios && page !== 'comentarios.php') {
+                var diffC = d.comentarios - lastCounts.comentarios;
+                showToast(diffC + (diffC === 1 ? ' novo comentário aguardando moderação' : ' novos comentários aguardando moderação'), {
+                  tipo: 'info', acao: { rotulo: 'Ver', href: '<?= BASE_URL ?>/admin/comentarios.php' }
+                });
+              }
+              if (d.pautas > lastCounts.pautas && page !== 'pautas.php') {
+                var diffP = d.pautas - lastCounts.pautas;
+                showToast(diffP + (diffP === 1 ? ' nova sugestão de pauta' : ' novas sugestões de pauta'), {
+                  tipo: 'info', acao: { rotulo: 'Ver', href: '<?= BASE_URL ?>/admin/pautas.php' }
+                });
+              }
+              if (d.revisao > lastCounts.revisao && page !== 'noticias.php') {
+                var diffR = d.revisao - lastCounts.revisao;
+                showToast(diffR + (diffR === 1 ? ' reportagem enviada para revisão' : ' reportagens enviadas para revisão'), {
+                  tipo: 'info', acao: { rotulo: 'Ver', href: '<?= BASE_URL ?>/admin/noticias.php?status=revisao' }
+                });
+              }
+              if (d.cadastros > lastCounts.cadastros && page !== 'users.php') {
+                var diffU = d.cadastros - lastCounts.cadastros;
+                showToast(diffU + (diffU === 1 ? ' novo cadastro aguardando aprovação' : ' novos cadastros aguardando aprovação'), {
+                  tipo: 'info', acao: { rotulo: 'Ver', href: '<?= BASE_URL ?>/admin/users.php' }
+                });
+              }
+            }
+            lastCounts = d;
+            timer = setTimeout(poll, delay);
+          })
+          .catch(function () {
+            delay = Math.min(300000, delay * 2);
+            timer = setTimeout(poll, delay);
+          });
+      }
+      timer = setTimeout(poll, delay);
+    })();
 
     /* ---- Copiar para a área de transferência ---- */
     doc.addEventListener('click', function (e) {

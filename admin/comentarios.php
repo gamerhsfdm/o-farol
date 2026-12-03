@@ -23,21 +23,26 @@ if ($ap && $pdo && !$ap['csrf_ok']) {
     $acao = $ap['acao'];
 
     try {
+        $stNome = $pdo->prepare("SELECT autor_nome FROM comentarios WHERE id = ? LIMIT 1");
+        $stNome->execute([$cId]);
+        $autorNome = trim((string)($stNome->fetchColumn() ?: ''));
+        $deAutor = $autorNome !== '' ? " de {$autorNome}" : '';
+
         if ($acao === 'aprovar') {
             $stmt = $pdo->prepare("UPDATE comentarios SET status = 'aprovado' WHERE id = ?");
             $stmt->execute([$cId]);
             log_audit('moderar_comentario', 'comentarios', $cId, 'Comentário aprovado');
-            $mensagem = "Comentário aprovado e visível na reportagem!";
+            $mensagem = "Comentário{$deAutor} aprovado e publicado na matéria.";
         } elseif ($acao === 'rejeitar') {
             $stmt = $pdo->prepare("UPDATE comentarios SET status = 'rejeitado' WHERE id = ?");
             $stmt->execute([$cId]);
             log_audit('moderar_comentario', 'comentarios', $cId, 'Comentário rejeitado/ocultado');
-            $mensagem = "Comentário rejeitado e ocultado do site!";
+            $mensagem = "Comentário{$deAutor} rejeitado e ocultado do site.";
         } elseif ($acao === 'excluir') {
             $stmt = $pdo->prepare("DELETE FROM comentarios WHERE id = ?");
             $stmt->execute([$cId]);
             log_audit('excluir_comentario', 'comentarios', $cId, 'Comentário excluído');
-            $mensagem = "Comentário excluído com sucesso!";
+            $mensagem = "Comentário{$deAutor} excluído permanentemente.";
         }
     } catch (Exception $e) {
         $erro = farol_erro_seguro($e, "Erro ao moderar comentário.");

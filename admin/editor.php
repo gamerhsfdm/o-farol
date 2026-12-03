@@ -452,7 +452,7 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
   <?php endif; ?>
 
   <?php if ($status_atual_bd === 'rascunho' && !empty($noticia['ajustes_solicitados'])): ?>
-    <div class="alert alert--warn" role="status"><?= ui_icon('alert') ?><div class="alert__text"><strong>O orientador pediu ajustes.</strong> Leia as notas na aba “Notas e histórico”, corrija o texto e envie novamente para revisão.</div></div>
+    <div class="alert alert--warn" role="status"><?= ui_icon('alert') ?><div class="alert__text"><strong>O orientador pediu ajustes.</strong> Leia as notas na aba “Notas e histórico”, corrija o texto e envie novamente para revisão. <button type="button" class="btn btn--sm" style="margin-left:8px" onclick="abrirAbaNotas()">Ver comentários</button></div></div>
   <?php endif; ?>
   <div id="ed-lock-banner" class="alert alert--warn" role="alert" style="display:none"><?= ui_icon('alert') ?><div class="alert__text" id="ed-lock-text"></div></div>
   <div id="ed-restore-banner" class="alert alert--info" role="status" style="display:none"><?= ui_icon('info') ?><div class="alert__text" id="ed-restore-text"></div><button type="button" class="btn btn--sm btn--primary" id="ed-restore-yes">Restaurar</button> <button type="button" class="btn btn--sm" id="ed-restore-no">Descartar</button></div>
@@ -522,6 +522,7 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
           <span class="rte__sep"></span>
           <button type="button" class="ai-chip-btn" onclick="sugerirInline('corpo', 'gramatica', this)" title="Corrigir ortografia e gramática">Corrigir texto</button>
           <button type="button" class="ai-chip-btn" onclick="sugerirInline('corpo', 'melhorar', this)" title="Aprimorar clareza e escrita">Aprimorar escrita</button>
+          <button type="button" class="ai-chip-btn" onclick="revisarEditorialIA(this)" title="Receber feedback editorial da IA">Revisar com IA</button>
         </div>
         <div id="ai-inline-corpo" class="ai-inline-box" style="display:none"></div>
 
@@ -576,7 +577,7 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
         <button type="button" class="ed-tab" role="tab" id="ed-tab-midia" aria-selected="false" aria-controls="ed-panel-midia" tabindex="-1">Mídia</button>
         <button type="button" class="ed-tab" role="tab" id="ed-tab-seo" aria-selected="false" aria-controls="ed-panel-seo" tabindex="-1">SEO</button>
         <button type="button" class="ed-tab" role="tab" id="ed-tab-qualidade" aria-selected="false" aria-controls="ed-panel-qualidade" tabindex="-1">Qualidade</button>
-        <button type="button" class="ed-tab" role="tab" id="ed-tab-notas" aria-selected="false" aria-controls="ed-panel-notas" tabindex="-1">Notas e histórico</button>
+        <button type="button" class="ed-tab" role="tab" id="ed-tab-notas" aria-selected="false" aria-controls="ed-panel-notas" tabindex="-1">Notas e histórico <span id="ed-tab-notas-badge" class="badge badge--warn" style="display:<?= $notas_abertas > 0 ? 'inline-flex' : 'none' ?>;margin-left:4px;font-size:10px;padding:1px 5px"><?= (int)$notas_abertas ?></span></button>
       </div>
 
       <div class="ed-drawer__body">
@@ -821,7 +822,7 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
                 <span class="strong text-sm">Comentários Pedagógicos do Orientador</span>
                 <span id="notas-count-badge" class="badge badge--brand" style="display:none">0</span>
               </div>
-              <div id="lista-notas-editoriais" style="max-height:200px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:10px">
+              <div id="lista-notas-editoriais" style="max-height:300px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:10px;padding-right:2px">
                 <span class="muted text-sm">Carregando notas...</span>
               </div>
               <div class="field" style="margin-bottom:8px">
@@ -2034,6 +2035,62 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
     if (st && wrap) wrap.style.display = (st.value === 'agendado') ? 'block' : 'none';
   };
 
+  window.abrirAbaNotas = function () {
+    var insp = document.querySelector('.ed-inspector');
+    if (insp && insp.classList.contains('is-collapsed')) {
+      var btnToggle = document.getElementById('btn-toggle-inspector');
+      if (btnToggle) btnToggle.click();
+    }
+    var tab = document.getElementById('ed-tab-notas');
+    if (tab) tab.click();
+  };
+
+  function tempoAtrasNota(dtStr) {
+    if (!dtStr) return '';
+    var d = new Date(String(dtStr).replace(' ', 'T'));
+    if (isNaN(d.getTime())) return '';
+    var diff = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+    if (diff < 60) return 'agora mesmo';
+    var min = Math.floor(diff / 60);
+    if (min < 60) return 'há ' + min + ' min';
+    var hr = Math.floor(min / 60);
+    if (hr < 24) return 'há ' + hr + ' h';
+    var dias = Math.floor(hr / 24);
+    if (dias === 1) return 'há 1 dia';
+    if (dias < 30) return 'há ' + dias + ' dias';
+    var meses = Math.floor(dias / 30);
+    return meses === 1 ? 'há 1 mês' : 'há ' + meses + ' meses';
+  }
+
+  window.revisarEditorialIA = function (btn) {
+    syncWysiwygToTextarea();
+    var tit = (campoTitulo ? campoTitulo.value.trim() : '');
+    var corpo = (document.getElementById('conteudo-textarea') ? document.getElementById('conteudo-textarea').value.replace(/<[^>]+>/g, ' ').trim() : '');
+    if (!corpo) { farolToast.aviso('Escreva o texto da reportagem antes de pedir revisão.'); return; }
+    var orig = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Revisando…';
+    fetch(base + '/admin/api-ai-assistant.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tipo_conteudo: 'revisao_editorial',
+        modo: 'aprimorar',
+        texto_existente: 'Título: ' + tit + '\n\n' + corpo.slice(0, 6000),
+        csrf_token: csrf
+      })
+    }).then(function (r) { return r.json(); }).then(function (res) {
+      btn.disabled = false; btn.textContent = orig;
+      if (!res.sucesso || !res.pontos) { farolToast.erro(res.erro || 'Erro ao revisar texto.'); return; }
+      farolToast.info(res.pontos.map(function (p, i) { return (i + 1) + '. ' + p; }).join('\n'), {
+        titulo: 'Parecer editorial da IA',
+        duracao: 12000
+      });
+    }).catch(function () {
+      btn.disabled = false; btn.textContent = orig;
+      farolToast.erro('Falha de comunicação com o assistente.');
+    });
+  };
+
   window.carregarNotasEditoriais = function () {
     if (noticiaId <= 0) return;
     fetch(base + '/admin/api-notes.php?noticia_id=' + noticiaId)
@@ -2041,16 +2098,31 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
       .then(function (res) {
         var container = document.getElementById('lista-notas-editoriais');
         var badge = document.getElementById('notas-count-badge');
+        var tabBadge = document.getElementById('ed-tab-notas-badge');
         if (!container || !res.sucesso) return;
         var notas = res.notas || [];
-        if (badge) { badge.textContent = notas.length; badge.style.display = notas.length > 0 ? 'inline-block' : 'none'; }
+        var abertas = notas.filter(function (n) { return parseInt(n.status_resolvido, 10) !== 1; }).length;
+        CHECK_NOTAS_ABERTAS = abertas;
+        if (typeof atualizarChecklist === 'function') atualizarChecklist();
+        if (badge) { badge.textContent = abertas > 0 ? abertas + ' pendente' + (abertas > 1 ? 's' : '') : notas.length; badge.style.display = notas.length > 0 ? 'inline-block' : 'none'; }
+        if (tabBadge) { tabBadge.textContent = abertas; tabBadge.style.display = abertas > 0 ? 'inline-flex' : 'none'; }
         if (notas.length === 0) { container.innerHTML = '<span class="muted text-sm">Nenhuma nota registrada.</span>'; return; }
         container.innerHTML = notas.map(function (n) {
           var isRes = parseInt(n.status_resolvido, 10) === 1;
-          return '<div style="padding:8px;border-radius:6px;background:' + (isRes ? 'var(--surface-2)' : 'var(--info-bg)') + ';border:1px solid var(--line);font-size:12px">' +
-            '<div class="row row--between" style="margin-bottom:4px"><strong>' + escQ(n.autor_nome || 'Orientação') + '</strong>' +
-            '<button type="button" class="btn btn--sm" style="height:22px;padding:0 6px;font-size:10.5px" onclick="toggleNota(' + n.id + ')">' + (isRes ? 'Resolvido' : 'Resolver') + '</button></div>' +
-            '<div style="' + (isRes ? 'text-decoration:line-through;color:var(--muted)' : 'color:var(--ink)') + '">' + escQ(n.texto) + '</div></div>';
+          var rel = tempoAtrasNota(n.criado_em);
+          var dot = isRes ? '' : '<span aria-hidden="true" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--brand,#0e3a4b);margin-right:6px;vertical-align:middle"></span>';
+          return '<div style="padding:10px 12px;border-radius:8px;background:' + (isRes ? 'var(--surface-2)' : 'var(--surface,#fff)') + ';border:1px solid var(--line);' + (isRes ? 'opacity:.78;' : 'border-left:3px solid var(--brand,#0e3a4b);box-shadow:0 1px 3px rgba(15,23,42,.06);') + 'font-size:12.5px">' +
+            '<div class="row row--between" style="margin-bottom:6px;gap:8px;align-items:center">' +
+              '<div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px">' +
+                '<strong style="color:var(--ink)">' + dot + escQ(n.autor_nome || 'Orientação') + '</strong>' +
+                (rel ? '<span style="font-size:11px;color:var(--muted)">· ' + escQ(rel) + '</span>' : '') +
+              '</div>' +
+              '<div style="display:flex;align-items:center;gap:4px;flex-shrink:0">' +
+                '<button type="button" class="btn btn--sm" style="height:24px;padding:0 8px;font-size:11px" onclick="toggleNota(' + n.id + ')">' + (isRes ? '✓ Resolvido' : 'Resolver') + '</button>' +
+                '<button type="button" class="btn btn--sm" style="height:24px;width:24px;padding:0;font-size:12px;color:var(--bad)" title="Excluir comentário" aria-label="Excluir comentário" onclick="excluirNota(' + n.id + ')">×</button>' +
+              '</div>' +
+            '</div>' +
+            '<div style="white-space:pre-wrap;line-height:1.45;' + (isRes ? 'text-decoration:line-through;color:var(--muted)' : 'color:var(--ink)') + '">' + escQ(n.texto) + '</div></div>';
         }).join('');
       }).catch(function () {});
   };
@@ -2070,6 +2142,19 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
     var fd = new FormData();
     fd.append('noticia_id', noticiaId); fd.append('action', 'toggle'); fd.append('nota_id', notaId); fd.append('csrf_token', csrf);
     fetch(base + '/admin/api-notes.php', { method: 'POST', body: fd }).then(function (r) { return r.json(); }).then(function () { carregarNotasEditoriais(); });
+  };
+
+  window.excluirNota = function (notaId) {
+    var fd = new FormData();
+    fd.append('noticia_id', noticiaId); fd.append('action', 'delete'); fd.append('nota_id', notaId); fd.append('csrf_token', csrf);
+    fetch(base + '/admin/api-notes.php', { method: 'POST', body: fd }).then(function (r) { return r.json(); }).then(function (res) {
+      if (res.sucesso) {
+        farolToast.sucesso('Comentário excluído.');
+        carregarNotasEditoriais();
+      } else {
+        farolToast.erro(res.erro || 'Não foi possível excluir o comentário.');
+      }
+    }).catch(function () { farolToast.erro('Falha ao excluir comentário.'); });
   };
   carregarNotasEditoriais();
 
