@@ -123,6 +123,9 @@ $rotulos_tipo = [
     'enquete_pergunta'  => 'Pergunta da enquete',
     'enquete_descricao' => 'Contexto/descrição da enquete',
     'enquete_completa'  => 'Enquete completa',
+    'checagem_fontes'   => 'Checagem de fontes e afirmações',
+    'acessibilidade_midia' => 'Descrição acessível de mídia',
+    'roteiro_entrevista' => 'Roteiro de entrevista',
 ];
 
 $rotulos_estilo = [
@@ -523,6 +526,9 @@ $instrucoes_tipo = match($tipo_conteudo) {
     'subtitulo_noticia' => 'O subtítulo deve complementar o título com 1 a 2 frases curtas, expandindo o contexto sem repetir informações.',
     'enquete_pergunta'  => 'A pergunta da enquete deve ser clara, direta, imparcial e envolvente para estudantes (máximo 15 palavras).',
     'enquete_descricao' => 'A descrição da enquete deve explicar em 1 a 2 frases breves o propósito da votação para os estudantes.',
+    'checagem_fontes'   => 'Liste somente afirmações que exigem confirmação externa, números, datas, nomes, citações ou atribuição de fonte. Para cada item, diga o que verificar e qual fonte seria adequada. Não afirme que algo é verdadeiro; trate tudo como pendência de apuração.',
+    'acessibilidade_midia' => 'Crie até três descrições alternativas objetivas para a mídia a partir exclusivamente do contexto textual fornecido. Declare na explicação que a descrição deve ser conferida com a imagem ou vídeo real antes de publicar. Não invente elementos visuais.',
+    'roteiro_entrevista' => 'Crie um roteiro de perguntas abertas, éticas e não indutivas para a fonte indicada no contexto. Inclua perguntas de contexto, evidência, impacto e confirmação de dados. Não invente fatos.',
     default            => 'Gere um texto adequado ao tipo de conteúdo solicitado.',
 };
 
@@ -743,10 +749,10 @@ try {
     $pdo_log = getDBConnection();
     if ($pdo_log) {
         $uid = $_SESSION['usuario_id'] ?? null;
-        $pdo_log->prepare(
+        $st_log = $pdo_log->prepare(
             "INSERT INTO ai_usage_log (usuario_id, tipo_conteudo, modo, criado_em) VALUES (?, ?, ?, NOW()) ON DUPLICATE KEY UPDATE criado_em = NOW()"
         );
-        // Falha silenciosa se a tabela não existir
+        $st_log->execute([$uid, $tipo_conteudo, $modo]);
     }
 } catch (Exception $e) {
     // Silencioso

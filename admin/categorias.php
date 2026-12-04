@@ -173,9 +173,9 @@ if ($pdo && $cat_atual) {
       if ($c_tmp['qtd'] > $max_cat_qtd) $max_cat_qtd = $c_tmp['qtd'];
     }
   ?>
-  <div class="split" style="grid-template-columns: minmax(0, 5fr) minmax(0, 7fr)">
+  <div class="split categories-workspace" style="grid-template-columns: minmax(0, 5fr) minmax(0, 7fr)">
     <!-- Lista de categorias -->
-    <div class="cat-index" aria-label="Lista de categorias">
+    <div class="cat-index categories-workspace__index" aria-label="Lista de categorias">
       <?php foreach ($categorias_cards as $cat):
         $vol_pct = $cat['qtd'] > 0 ? max(6, (int)round(($cat['qtd'] / $max_cat_qtd) * 100)) : 0;
         $is_sel = ($cat_atual && $cat['id'] === $cat_atual['id']);
@@ -201,7 +201,7 @@ if ($pdo && $cat_atual) {
 
     <!-- Painel da categoria selecionada -->
     <?php if ($cat_atual): ?>
-      <div class="card card--flush sticky-panel">
+      <div class="card card--flush sticky-panel categories-workspace__detail">
         <div class="card__head" style="align-items:flex-start;flex-wrap:wrap;gap:14px">
           <div style="min-width:0;flex:1">
             <div class="row" style="gap:8px;margin-bottom:4px">
@@ -230,7 +230,7 @@ if ($pdo && $cat_atual) {
           <?= ui_empty('news', 'Nenhuma notícia nesta categoria', 'Ainda não há reportagens vinculadas a ' . $cat_atual['nome'] . '.',
               '<a href="' . BASE_URL . '/admin/editor.php?cat_id=' . (int)$cat_atual['id'] . '" class="btn btn--primary">' . ui_icon('pen') . ' Escrever primeira notícia</a>') ?>
         <?php else: ?>
-          <div class="list">
+          <div class="list categories-workspace__news-list">
             <?php foreach ($noticias_cat as $n): ?>
               <div class="list__item">
                 <?php if (!empty($n['imagem_capa'])): ?>

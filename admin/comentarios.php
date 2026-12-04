@@ -87,9 +87,9 @@ foreach ($comentarios_lista as $cm) {
   <?php if ($pendentes > 0): ?>
     <?= ui_alerts('', '', $pendentes . ($pendentes === 1 ? ' comentário aguarda moderação.' : ' comentários aguardam moderação.')) ?>
   <?php endif; ?>
-  <div class="card card--flush">
-    <div class="tbl-wrap">
-      <table class="tbl" style="min-width:860px">
+  <div class="card card--flush comments-moderation">
+    <div class="tbl-wrap comments-moderation__table-wrap">
+      <table class="tbl comments-moderation__table" style="min-width:860px">
         <thead>
           <tr><th>Autor</th><th>Reportagem</th><th>Comentário</th><th>Status</th><th>Data</th><th class="t-right">Ações</th></tr>
         </thead>
@@ -132,7 +132,7 @@ foreach ($comentarios_lista as $cm) {
         </tbody>
       </table>
     </div>
-    <div class="card__foot"><span><?= count($comentarios_lista) ?> comentário<?= count($comentarios_lista) === 1 ? '' : 's' ?></span><span><?= $pendentes ?> pendente<?= $pendentes === 1 ? '' : 's' ?></span></div>
+    <div class="card__foot comments-moderation__foot"><span><?= count($comentarios_lista) ?> comentário<?= count($comentarios_lista) === 1 ? '' : 's' ?></span><span><?= $pendentes ?> pendente<?= $pendentes === 1 ? '' : 's' ?></span></div>
   </div>
 <?php endif; ?>
 

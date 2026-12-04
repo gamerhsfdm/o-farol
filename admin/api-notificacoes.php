@@ -25,7 +25,7 @@ if ($pdo) {
             $out['pautas'] = (int)$pdo->query("SELECT COUNT(*) FROM pautas_sugestoes WHERE status = 'pendente'")->fetchColumn();
         } catch (Throwable $e) {}
         try {
-            $out['atrasadas'] = (int)$pdo->query("SELECT COUNT(*) FROM pautas_editoriais WHERE status NOT IN ('publicada','cancelada') AND prazo IS NOT NULL AND prazo < CURDATE()")->fetchColumn();
+            $out['atrasadas'] = (int)$pdo->query("SELECT COUNT(*) FROM pautas_sugestoes p LEFT JOIN noticias n ON n.id = p.noticia_id WHERE p.prazo IS NOT NULL AND p.prazo < CURDATE() AND p.status = 'aprovada' AND (n.id IS NULL OR n.status NOT IN ('publicado','arquivado'))")->fetchColumn();
         } catch (Throwable $e) {}
     }
     if (can('comentarios.moderar')) {

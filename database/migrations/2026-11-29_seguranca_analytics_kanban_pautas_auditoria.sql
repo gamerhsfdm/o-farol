@@ -99,7 +99,6 @@ INSERT INTO configuracoes (chave, valor, grupo) VALUES
   ('backup_manter', '10', 'sistema')
 ON DUPLICATE KEY UPDATE chave = chave;
 
-<<<<<<< HEAD
 -- ---- v3: banco de fontes, correções públicas, ordem na edição (conteúdo e qualidade editorial)
 CREATE TABLE IF NOT EXISTS `fontes` (
   `id` INT AUTO_INCREMENT PRIMARY KEY,
@@ -151,7 +150,3 @@ ON DUPLICATE KEY UPDATE chave = chave;
 
 INSERT INTO configuracoes (chave, valor, grupo) VALUES ('schema_versao', '3', 'sistema')
 ON DUPLICATE KEY UPDATE valor = '3';
-=======
-INSERT INTO configuracoes (chave, valor, grupo) VALUES ('schema_versao', '2', 'sistema')
-ON DUPLICATE KEY UPDATE valor = '2';
->>>>>>> aaabe057671568eecc531b089d24084a58b15884

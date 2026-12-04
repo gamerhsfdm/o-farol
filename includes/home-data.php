@@ -186,10 +186,8 @@ function load_home_data(?PDO $pdo, array $settings): array {
          WHERE n.status = 'publicado' AND n.visualizacoes > 0
          ORDER BY n.visualizacoes DESC, n.publicado_em DESC LIMIT 5");
 
-    // Flagrante da semana (acompanha a coluna de opinião)
-    if ($on('modulo_opiniao')) {
-        $data['flagrante'] = home_query_one($pdo, "SELECT * FROM flagrantes_semana WHERE destaque = 1 ORDER BY id DESC LIMIT 1");
-    }
+    // Flagrante da semana desativado
+    $data['flagrante'] = null;
 
     // Jogos: quadro de placares
     if ($on('modulo_jogos')) {

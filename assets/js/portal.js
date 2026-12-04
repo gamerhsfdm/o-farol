@@ -70,6 +70,27 @@ document.addEventListener('DOMContentLoaded', () => {
     img.addEventListener('error', show, { once: true });
   });
 
+  // 3d. Entrada suave das seções editoriais conforme entram no campo de visão.
+  // Não é aplicada quando a pessoa prefere reduzir movimentos.
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  if (!reduceMotion.matches && 'IntersectionObserver' in window) {
+    const revealTargets = document.querySelectorAll(
+      '.home-hero, .home-top, .home-cols, .cat, .cat-spotlight-wrap, .cat-mosaic-wrap, .listing-lead, .listing-grid .news-card, .site-article .art-header, .site-article .article-prose, .site-article .art-related, .pitch-section'
+    );
+    const reveal = new IntersectionObserver((entries, observer) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add('is-visible');
+        observer.unobserve(entry.target);
+      });
+    }, { threshold: 0.08, rootMargin: '0px 0px -28px' });
+
+    revealTargets.forEach((target) => {
+      target.classList.add('portal-reveal');
+      reveal.observe(target);
+    });
+  }
+
   // 3c. Enquete "Voz do aluno": voto sem recarregar a página
   const pollForm = document.getElementById('form-enquete');
   if (pollForm) {

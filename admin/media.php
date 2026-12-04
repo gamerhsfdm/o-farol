@@ -22,15 +22,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['arquivo_upload'])) {
     } else {
         $alt_up = trim((string)($_POST['alt_text'] ?? ''));
         $cred_up = trim((string)($_POST['credito'] ?? 'Redação O Farol'));
-        $res_up = farol_upload_imagem($_FILES['arquivo_upload'], $pdo, $alt_up, $cred_up);
-        if ($res_up['ok']) {
-            $leg_up = trim((string)($_POST['legenda'] ?? ''));
-            if ($leg_up !== '') {
-                try { $pdo->prepare("UPDATE media_library SET legenda = ? WHERE caminho = ?")->execute([$leg_up, $res_up['caminho']]); } catch (Exception $e) {}
+        $leg_up = trim((string)($_POST['legenda'] ?? ''));
+        $f = $_FILES['arquivo_upload'];
+        $finfo = !empty($f['tmp_name']) && is_uploaded_file($f['tmp_name']) ? finfo_open(FILEINFO_MIME_TYPE) : false;
+        $mimeReal = $finfo ? (string)finfo_file($finfo, $f['tmp_name']) : '';
+        if ($finfo) finfo_close($finfo);
+        $videoMimes = ['video/mp4' => 'mp4', 'video/webm' => 'webm', 'video/ogg' => 'ogg'];
+
+        if (isset($videoMimes[$mimeReal])) {
+            if (($f['size'] ?? 0) > 50 * 1024 * 1024) {
+                $erro = 'O vídeo excede o limite de 50 MB.';
+            } else {
+                $ext = $videoMimes[$mimeReal];
+                $dir = __DIR__ . '/../uploads/' . date('Y/m');
+                if (!is_dir($dir)) @mkdir($dir, 0755, true);
+                $nome = 'vid_' . bin2hex(random_bytes(8)) . '.' . $ext;
+                $dest = $dir . '/' . $nome;
+                $rel  = 'uploads/' . date('Y/m') . '/' . $nome;
+                if (move_uploaded_file($f['tmp_name'], $dest)) {
+                    $stV = $pdo->prepare("INSERT INTO media_library (nome_arquivo, caminho, tipo_mime, tamanho_bytes, alt_text, legenda, credito, criado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+                    $stV->execute([$f['name'], $rel, $mimeReal, (int)$f['size'], $alt_up ?: $f['name'], $leg_up, $cred_up, user_id()]);
+                    $mensagem = "Vídeo enviado com sucesso para a biblioteca!";
+                } else {
+                    $erro = 'Não foi possível salvar o vídeo.';
+                }
             }
-            $mensagem = "Imagem enviada com sucesso para a biblioteca!";
         } else {
-            $erro = $res_up['erro'] ?? 'Não foi possível enviar a imagem.';
+            $res_up = farol_upload_imagem($f, $pdo, $alt_up, $cred_up);
+            if ($res_up['ok']) {
+                if ($leg_up !== '') {
+                    try { $pdo->prepare("UPDATE media_library SET legenda = ? WHERE caminho = ?")->execute([$leg_up, $res_up['caminho']]); } catch (Exception $e) {}
+                }
+                $mensagem = "Imagem enviada com sucesso para a biblioteca!";
+            } else {
+                $erro = $res_up['erro'] ?? 'Não foi possível enviar a imagem.';
+            }
         }
     }
 }
@@ -172,7 +198,8 @@ if ($pdo) {
                 'data' => ui_date($bf['criado_em'] ?? null, false),
                 'autor' => $bf['autor_nome'] ?? 'Não informado',
                 'usos' => $usos_n,
-                'mime' => $bf['tipo_mime']
+                'mime' => $bf['tipo_mime'],
+                'is_video' => str_starts_with((string)$bf['tipo_mime'], 'video/')
             ];
         }
     } catch (Exception $e) {
@@ -250,7 +277,14 @@ $foto_selecionada = $fotos[0] ?? null;
     <div class="media-grid" id="media-grid">
       <?php foreach ($fotos as $idx => $f): ?>
         <button type="button" class="media-item <?= $idx === 0 ? 'is-selected' : '' ?>" data-foto="<?= e((string)json_encode($f, JSON_UNESCAPED_UNICODE)) ?>" id="foto-card-<?= (int)$f['id'] ?>" aria-label="Selecionar <?= e($f['nome']) ?>">
-          <img src="<?= BASE_URL ?>/<?= e($f['url']) ?>" alt="<?= e($f['alt']) ?>" class="media-item__img" loading="lazy">
+          <?php if ($f['is_video']): ?>
+            <span class="media-item__video-wrap">
+              <video class="media-item__img media-item__video" muted preload="auto" playsinline aria-label="Prévia do vídeo <?= e($f['nome']) ?>"><source src="<?= BASE_URL ?>/<?= e($f['url']) ?>" type="<?= e($f['mime']) ?>"></video>
+              <span class="media-item__video-play" aria-hidden="true">▶</span>
+            </span>
+          <?php else: ?>
+            <img src="<?= BASE_URL ?>/<?= e($f['url']) ?>" alt="<?= e($f['alt']) ?>" class="media-item__img" loading="lazy">
+          <?php endif; ?>
           <div class="media-item__name truncate-1"><?= e($f['nome']) ?></div>
           <div class="media-item__meta"><?= e($f['tipo']) ?> · <?= e($f['tamanho']) ?> · <?= (int)$f['usos'] > 0 ? 'em uso' : '<strong>sem uso</strong>' ?><?= trim((string)$f['alt']) === '' ? ' · sem alt' : '' ?></div>
         </button>
@@ -260,10 +294,11 @@ $foto_selecionada = $fotos[0] ?? null;
     <aside class="card sticky-panel" id="painel-detalhes-foto" aria-label="Detalhes do arquivo">
       <div class="card__head"><div class="card__title">Detalhes do arquivo</div></div>
       <div class="card__body stack stack--sm">
-        <img src="<?= BASE_URL ?>/<?= e($foto_selecionada['url']) ?>" alt="" class="preview-img" id="detalhe-img">
+        <img src="<?= BASE_URL ?>/<?= e($foto_selecionada['url']) ?>" alt="" class="preview-img" id="detalhe-img" <?= $foto_selecionada['is_video'] ? 'hidden' : '' ?>>
+        <video class="preview-img" id="detalhe-video" controls preload="metadata" <?= $foto_selecionada['is_video'] ? '' : 'hidden' ?>><source src="<?= BASE_URL ?>/<?= e($foto_selecionada['url']) ?>" type="<?= e($foto_selecionada['mime']) ?>"></video>
         <div>
           <div class="strong truncate-1" id="detalhe-nome"><?= e($foto_selecionada['nome']) ?></div>
-          <div class="muted text-xs" id="detalhe-tipo-tam">Imagem <?= e($foto_selecionada['tipo']) ?> · <?= e($foto_selecionada['tamanho']) ?></div>
+          <div class="muted text-xs" id="detalhe-tipo-tam"><?= $foto_selecionada['is_video'] ? 'Vídeo' : 'Imagem' ?> <?= e($foto_selecionada['tipo']) ?> · <?= e($foto_selecionada['tamanho']) ?></div>
         </div>
 
         <form method="POST" action="" class="stack stack--sm">
@@ -284,6 +319,13 @@ $foto_selecionada = $fotos[0] ?? null;
           <button type="submit" name="atualizar_metadados" value="1" class="btn btn--primary btn--block">Salvar metadados</button>
         </form>
 
+        <?php if ($pode_otimizar): ?>
+        <form method="POST" id="form-excluir-midia" onsubmit="return confirm('Excluir este arquivo da biblioteca? Só é possível se ele não estiver em uso.');">
+          <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>"><input type="hidden" name="acao_midia" value="excluir"><input type="hidden" name="midia_id" class="js-midia-id" value="<?= (int)$foto_selecionada['id'] ?>">
+          <button type="submit" class="btn btn--block btn--danger" id="btn-excluir-midia"><?= ui_icon('trash', 'ic--sm') ?> Excluir arquivo</button>
+        </form>
+        <?php endif; ?>
+
         <dl class="kv" style="margin:0">
           <div><span>Dimensões</span><span class="mono" id="detalhe-dim"><?= e($foto_selecionada['dimensoes']) ?></span></div>
           <div><span>Enviado em</span><span id="detalhe-data"><?= e($foto_selecionada['data']) ?></span></div>
@@ -301,10 +343,6 @@ $foto_selecionada = $fotos[0] ?? null;
           <form method="POST" id="form-webp">
             <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>"><input type="hidden" name="acao_midia" value="webp"><input type="hidden" name="midia_id" class="js-midia-id" value="<?= (int)$foto_selecionada['id'] ?>">
             <button type="submit" class="btn btn--block" id="btn-webp"><?= ui_icon('download', 'ic--sm') ?> Converter para WebP</button>
-          </form>
-          <form method="POST" id="form-excluir-midia" onsubmit="return confirm('Excluir esta imagem da biblioteca? Só é possível se ela não estiver em uso.');">
-            <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>"><input type="hidden" name="acao_midia" value="excluir"><input type="hidden" name="midia_id" class="js-midia-id" value="<?= (int)$foto_selecionada['id'] ?>">
-            <button type="submit" class="btn btn--block btn--danger" id="btn-excluir-midia"><?= ui_icon('trash', 'ic--sm') ?> Excluir imagem</button>
           </form>
         </div>
         <?php endif; ?>
@@ -326,7 +364,7 @@ $foto_selecionada = $fotos[0] ?? null;
         <?= ui_icon('upload', 'ic--lg') ?>
         <div class="strong" style="margin-top:8px"><span class="link">Selecione uma imagem</span> ou arraste até aqui</div>
         <div class="hint">JPG, PNG, WebP ou GIF (máx. 8 MB)</div>
-        <input type="file" name="arquivo_upload" id="arquivo-upload" required accept="image/jpeg,image/png,image/webp,image/gif" class="sr-only-x">
+        <input type="file" name="arquivo_upload" id="arquivo-upload" required accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/ogg" class="sr-only-x">
         <div id="nome-arquivo-selecionado" class="strong text-sm" style="margin-top:8px"></div>
       </label>
       <div class="field">
@@ -377,9 +415,18 @@ $foto_selecionada = $fotos[0] ?? null;
       var card = ev.target.closest('.media-item');
       if (!card) { return; }
       var f = JSON.parse(card.getAttribute('data-foto'));
-      document.getElementById('detalhe-img').src = base + f.url;
+      var detalheImg = document.getElementById('detalhe-img');
+      var detalheVideo = document.getElementById('detalhe-video');
+      detalheImg.hidden = !!f.is_video;
+      detalheVideo.hidden = !f.is_video;
+      if (f.is_video) {
+        detalheVideo.innerHTML = '<source src="' + esc(base + f.url) + '" type="' + esc(f.mime) + '">';
+        detalheVideo.load();
+      } else {
+        detalheImg.src = base + f.url;
+      }
       document.getElementById('detalhe-nome').textContent = f.nome;
-      document.getElementById('detalhe-tipo-tam').textContent = 'Imagem ' + f.tipo + ' · ' + f.tamanho;
+      document.getElementById('detalhe-tipo-tam').textContent = (f.is_video ? 'Vídeo ' : 'Imagem ') + f.tipo + ' · ' + f.tamanho;
       document.getElementById('detalhe-id').value = f.id;
       document.getElementById('detalhe-alt').value = f.alt || '';
       document.getElementById('detalhe-legenda').value = f.legenda || '';
@@ -394,6 +441,12 @@ $foto_selecionada = $fotos[0] ?? null;
       if (window.innerWidth < 1024) { document.getElementById('painel-detalhes-foto').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
     });
   }
+
+  Array.prototype.forEach.call(document.querySelectorAll('.media-item__video'), function (video) {
+    video.addEventListener('loadedmetadata', function () {
+      try { video.currentTime = Math.min(0.1, Math.max(0, video.duration / 2)); } catch (e) {}
+    });
+  });
 
   var input = document.getElementById('arquivo-upload');
   var zone = document.getElementById('dropzone');

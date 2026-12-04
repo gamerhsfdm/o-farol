@@ -246,7 +246,7 @@ $qs_base = ['q' => $search_query, 'categoria' => $categoria_filter ?: '', 'autor
 </nav>
 
 <!-- Busca e filtros expandidos -->
-<form method="GET" action="" class="card toolbar" style="flex-wrap:wrap;gap:10px">
+<form method="GET" action="" class="card toolbar news-index__filters" style="flex-wrap:wrap;gap:10px">
   <input type="hidden" name="status" value="<?= e($status_filter) ?>">
   <?php if ($autor_filter !== ''): ?><input type="hidden" name="autor" value="<?= e($autor_filter) ?>"><?php endif; ?>
   
@@ -299,7 +299,7 @@ $qs_base = ['q' => $search_query, 'categoria' => $categoria_filter ?: '', 'autor
     </div>
   </div>
 
-  <div class="card card--flush">
+  <div class="card card--flush news-index__list-card">
     <?php if (empty($noticias)): ?>
       <?php if ($tem_filtro): ?>
         <?= ui_empty('search', 'Nenhuma notícia encontrada', 'Nenhum resultado para os filtros aplicados. Tente outros termos ou limpe os filtros.',
@@ -309,7 +309,7 @@ $qs_base = ['q' => $search_query, 'categoria' => $categoria_filter ?: '', 'autor
             '<a href="' . BASE_URL . '/admin/editor.php" class="btn btn--primary">' . ui_icon('plus') . ' Nova notícia</a>') ?>
       <?php endif; ?>
     <?php else: ?>
-      <div class="news-list-head">
+      <div class="news-list-head news-index__list-head">
         <label class="check" style="font-size:11.5px;color:var(--muted)">
           <input type="checkbox" id="check-all" aria-label="Selecionar todas">
           <span>Selecionar todas</span>
@@ -319,7 +319,7 @@ $qs_base = ['q' => $search_query, 'categoria' => $categoria_filter ?: '', 'autor
 
       <div class="news-list">
         <?php foreach ($noticias as $item): ?>
-          <div class="news-row">
+          <div class="news-row news-index__row">
             <div>
               <input type="checkbox" name="selecionados[]" value="<?= $item['id'] ?>" class="item-check" aria-label="Selecionar <?= e($item['titulo']) ?>">
             </div>
@@ -389,7 +389,7 @@ $qs_base = ['q' => $search_query, 'categoria' => $categoria_filter ?: '', 'autor
       </div>
 
       <!-- Rodapé com Paginação e Totais -->
-      <div class="card__foot" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+      <div class="card__foot news-index__foot" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
         <div style="font-size:13px;color:var(--text-muted)">
           Exibindo <?= count($noticias) ?> de <?= $total_filtrado ?> reportagem(ns) filtrada(s) (Total geral: <?= (int)$counts['todas'] ?>)
         </div>

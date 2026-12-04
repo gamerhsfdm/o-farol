@@ -41,7 +41,7 @@ if ($pdo) {
 $lista_midias = [];
 if ($pdo) {
     try {
-        $stmtMid = $pdo->query("SELECT id, nome_arquivo, caminho, alt_text, legenda, credito FROM media_library ORDER BY id DESC LIMIT 40");
+        $stmtMid = $pdo->query("SELECT id, nome_arquivo, caminho, tipo_mime, alt_text, legenda, credito FROM media_library ORDER BY id DESC LIMIT 40");
         $lista_midias = $stmtMid->fetchAll();
     } catch (Exception $e) {}
 }
@@ -518,7 +518,7 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
           <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('insertOrderedList')" title="Lista Numerada" aria-label="Lista numerada">1.</button>
           <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('formatBlock', '<blockquote>')" title="Citação Editorial" aria-label="Citação"><?= ui_icon('quote') ?></button>
           <span class="rte__sep"></span>
-          <button type="button" class="icon-btn icon-btn--sm" onclick="openMediaModalForBody()" title="Inserir Imagem da Biblioteca" aria-label="Imagem da biblioteca"><?= ui_icon('image') ?></button>
+          <button type="button" class="icon-btn icon-btn--sm" onclick="openMediaModalForBody()" title="Inserir mídia da Biblioteca" aria-label="Mídia da biblioteca"><?= ui_icon('image') ?></button>
           <span class="rte__sep"></span>
           <button type="button" class="icon-btn icon-btn--sm" onclick="execCmd('undo')" title="Desfazer (Ctrl+Z)" aria-label="Desfazer"><?= ui_icon('arrow-l', 'ic--sm') ?></button>
           <span class="rte__sep"></span>
@@ -731,16 +731,17 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
           <div class="field">
             <label class="label">Ponto focal da capa</label>
             <input type="hidden" name="capa_foco" id="campo-capa-foco" value="<?= e((string)($noticia['capa_foco'] ?? '50% 50%')) ?>">
-            <div style="display:flex;gap:6px;flex-wrap:wrap" id="foco-presets">
-              <?php foreach (['50% 20%' => 'Topo (rostos)', '50% 50%' => 'Centro', '50% 80%' => 'Base', '20% 50%' => 'Esquerda', '80% 50%' => 'Direita'] as $val => $lbl): ?>
-                <button type="button" class="btn btn--sm <?= ($noticia['capa_foco'] ?? '50% 50%') === $val ? 'btn--primary' : '' ?>" onclick="document.getElementById('campo-capa-foco').value='<?= $val ?>';this.parentNode.querySelectorAll('button').forEach(function(b){b.classList.remove('btn--primary')});this.classList.add('btn--primary')"><?= $lbl ?></button>
-              <?php endforeach; ?>
+            <div class="row" style="gap:8px;align-items:center">
+              <button type="button" class="btn btn--sm" onclick="abrirModalFocoCapa()">Ajustar ponto focal</button>
+              <span id="foco-resumo" class="muted text-sm"><?= e((string)($noticia['capa_foco'] ?? '50% 50%')) ?></span>
             </div>
           </div>
           <div class="field">
             <label class="label" for="campo-credito-foto">Crédito Fotográfico</label>
             <input type="text" name="credito_foto" id="campo-credito-foto" value="<?= e((string)($noticia['credito_foto'] ?? '')) ?>" placeholder="Ex: Foto: Marina Costa / O Farol" class="input">
           </div>
+          <button type="button" class="btn btn--sm" onclick="assistenteApuracaoIA('acessibilidade_midia', this)">Sugerir descrição acessível da capa</button>
+          <div id="ai-apuracao-resultado" aria-live="polite" class="ai-inline-box" style="display:none;margin-top:8px"></div>
         </div>
 
         <!-- ABA 4: SEO -->
@@ -809,6 +810,8 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
             <button type="button" class="btn btn--sm" id="btn-rev-regras">Revisar (regras)</button>
             <button type="button" class="btn btn--sm" id="btn-rev-ia">Revisar com IA</button>
             <button type="button" class="btn btn--sm" id="btn-originalidade">Originalidade</button>
+            <button type="button" class="btn btn--sm" onclick="assistenteApuracaoIA('checagem_fontes', this)">Checar fontes</button>
+            <button type="button" class="btn btn--sm" onclick="assistenteApuracaoIA('roteiro_entrevista', this)">Roteiro de entrevista</button>
           </div>
           <fieldset class="ed-fact-check">
             <legend>Checagem de fatos</legend>
@@ -980,18 +983,22 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
   </div>
 </div>
 
-<!-- Modal: Inserção de Imagem com Acessibilidade (Alt, Legenda, Crédito Obrigatórios) -->
+<!-- Modal: Inserção de mídia da biblioteca -->
 <div id="modal-inserir-midia" class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo-inserir-midia">
   <div class="modal__panel" style="max-width:680px">
     <div class="modal__head">
-      <h3 class="modal__title" id="titulo-inserir-midia">Biblioteca de Mídia — Selecionar Imagem</h3>
+      <h3 class="modal__title" id="titulo-inserir-midia">Biblioteca de Mídia — Selecionar mídia</h3>
       <button type="button" class="icon-btn icon-btn--sm" data-modal-close aria-label="Fechar"><?= ui_icon('x') ?></button>
     </div>
     <div class="modal__body stack stack--sm">
       <div style="max-height:240px;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill, minmax(110px, 1fr));gap:8px;padding:4px">
         <?php foreach ($lista_midias as $m): ?>
           <button type="button" class="media-item" onclick="selectMediaForModal(<?= e((string)json_encode($m)) ?>)" style="cursor:pointer">
-            <img src="<?= BASE_URL ?>/<?= e($m['caminho']) ?>" alt="<?= e($m['alt_text'] ?? '') ?>" class="media-item__img" style="aspect-ratio:1;object-fit:cover">
+            <?php if (str_starts_with((string)($m['tipo_mime'] ?? ''), 'video/')): ?>
+              <video class="media-item__img" style="aspect-ratio:1;object-fit:cover;background:#111" muted preload="metadata" aria-label="<?= e($m['nome_arquivo']) ?>"><source src="<?= BASE_URL ?>/<?= e($m['caminho']) ?>" type="<?= e($m['tipo_mime']) ?>"></video>
+            <?php else: ?>
+              <img src="<?= BASE_URL ?>/<?= e($m['caminho']) ?>" alt="<?= e($m['alt_text'] ?? '') ?>" class="media-item__img" style="aspect-ratio:1;object-fit:cover">
+            <?php endif; ?>
             <div class="media-item__name truncate-1"><?= e($m['nome_arquivo']) ?></div>
           </button>
         <?php endforeach; ?>
@@ -1002,12 +1009,12 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
         <input type="hidden" id="modal-midia-contexto" value="body"> <!-- 'body' ou 'capa' -->
 
         <div class="field">
-          <label class="label" for="modal-midia-alt">Texto Alternativo (Alt Text) * <small>(Obrigatório para acessibilidade)</small></label>
-          <input type="text" id="modal-midia-alt" class="input" placeholder="Descreva a imagem para leitores de tela..." required>
+          <label class="label" for="modal-midia-alt">Descrição da mídia * <small>(obrigatória para acessibilidade)</small></label>
+          <input type="text" id="modal-midia-alt" class="input" placeholder="Descreva a imagem ou o vídeo para leitores de tela..." required>
         </div>
         <div id="modal-midia-fields-extras">
           <div class="field">
-            <label class="label" for="modal-midia-legenda">Legenda da Imagem *</label>
+            <label class="label" for="modal-midia-legenda">Legenda da mídia *</label>
             <input type="text" id="modal-midia-legenda" class="input" placeholder="Legenda explicativa que acompanha a imagem na matéria..." required>
           </div>
           <div class="field">
@@ -1019,7 +1026,7 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
     </div>
     <div class="modal__foot">
       <button type="button" class="btn" data-modal-close>Cancelar</button>
-      <button type="button" class="btn btn--primary" id="btn-confirmar-inserir-midia" onclick="confirmMediaInsertion()">Inserir Imagem</button>
+      <button type="button" class="btn btn--primary" id="btn-confirmar-inserir-midia" onclick="confirmMediaInsertion()">Inserir mídia</button>
     </div>
   </div>
 </div>
@@ -1384,6 +1391,7 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
     document.getElementById('modal-midia-contexto').value = 'body';
     document.getElementById('modal-midia-fields-extras').style.display = 'block';
     document.getElementById('modal-midia-caminho').value = '';
+    document.getElementById('modal-midia-caminho').setAttribute('data-mime', '');
     document.getElementById('modal-midia-alt').value = '';
     document.getElementById('modal-midia-legenda').value = '';
     document.getElementById('modal-midia-credito').value = 'Redação O Farol';
@@ -1396,12 +1404,18 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
     document.getElementById('modal-midia-contexto').value = 'capa';
     document.getElementById('modal-midia-fields-extras').style.display = 'none';
     document.getElementById('modal-midia-caminho').value = '';
+    document.getElementById('modal-midia-caminho').setAttribute('data-mime', '');
     document.getElementById('modal-midia-alt').value = '';
     if (modalMidia) modalMidia.classList.add('is-open');
   };
 
   window.selectMediaForModal = function (media) {
+    if (document.getElementById('modal-midia-contexto').value === 'capa' && (media.tipo_mime || '').indexOf('video/') === 0) {
+      farolToast.aviso('Vídeos só podem ser inseridos no corpo da matéria, não como imagem de capa.');
+      return;
+    }
     document.getElementById('modal-midia-caminho').value = media.caminho;
+    document.getElementById('modal-midia-caminho').setAttribute('data-mime', media.tipo_mime || '');
     document.getElementById('modal-midia-alt').value = media.alt_text || media.nome_arquivo || '';
     document.getElementById('modal-midia-legenda').value = media.legenda || '';
     document.getElementById('modal-midia-credito').value = media.credito || 'Redação O Farol';
@@ -1409,13 +1423,14 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
 
   window.confirmMediaInsertion = function () {
     var caminho = document.getElementById('modal-midia-caminho').value;
+    var tipoMime = document.getElementById('modal-midia-caminho').getAttribute('data-mime') || '';
     var alt = document.getElementById('modal-midia-alt').value.trim();
     var legenda = document.getElementById('modal-midia-legenda').value.trim();
     var credito = document.getElementById('modal-midia-credito').value.trim();
     var contexto = document.getElementById('modal-midia-contexto').value;
 
-    if (!caminho) { alert('Selecione uma imagem na lista acima.'); return; }
-    if (!alt) { alert('O texto alternativo (alt) é obrigatório para acessibilidade.'); return; }
+    if (!caminho) { alert('Selecione uma mídia na lista acima.'); return; }
+    if (!alt) { alert('A descrição da mídia é obrigatória para acessibilidade.'); return; }
 
     if (contexto === 'capa') {
       var campoCapa = document.getElementById('campo-capa');
@@ -1424,9 +1439,16 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
       return;
     }
 
-    if (!legenda) { alert('A legenda da imagem é obrigatória para matérias editoriais.'); return; }
-    var imgUrl = (caminho.startsWith('http://') || caminho.startsWith('https://')) ? caminho : base + '/' + caminho.replace(/^\/+/, '');
-    var figureHtml = '<figure class="editorial-body-figure"><img src="' + imgUrl + '" alt="' + alt.replace(/"/g, '&quot;') + '"><figcaption>' + legenda + (credito ? ' <span class="credito">(' + credito + ')</span>' : '') + '</figcaption></figure><p></p>';
+    if (!legenda) { alert('A legenda da mídia é obrigatória para matérias editoriais.'); return; }
+    var mediaUrl = (caminho.startsWith('http://') || caminho.startsWith('https://')) ? caminho : base + '/' + caminho.replace(/^\/+/, '');
+    var textoSeguro = function (texto) { return texto.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
+    var figuraLegenda = '<figcaption>' + textoSeguro(legenda) + (credito ? ' <span class="credito">(' + textoSeguro(credito) + ')</span>' : '') + '</figcaption>';
+    var figureHtml;
+    if (tipoMime.indexOf('video/') === 0) {
+      figureHtml = '<figure class="editorial-body-figure editorial-body-video"><video controls preload="metadata" aria-label="' + textoSeguro(alt) + '"><source src="' + textoSeguro(mediaUrl) + '" type="' + textoSeguro(tipoMime) + '">Seu navegador não suporta a reprodução deste vídeo.</video>' + figuraLegenda + '</figure><p></p>';
+    } else {
+      figureHtml = '<figure class="editorial-body-figure"><img src="' + textoSeguro(mediaUrl) + '" alt="' + textoSeguro(alt) + '">' + figuraLegenda + '</figure><p></p>';
+    }
 
     wysiwyg.focus();
     if (savedRange) {
@@ -2073,6 +2095,41 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
     return meses === 1 ? 'há 1 mês' : 'há ' + meses + ' meses';
   }
 
+  window.assistenteApuracaoIA = function (tipo, btn) {
+    syncWysiwygToTextarea();
+    var titulo = campoTitulo ? campoTitulo.value.trim() : '';
+    var corpo = (wysiwyg.innerText || wysiwyg.textContent || '').trim().slice(0, 6000);
+    var assunto = titulo || 'Reportagem em elaboração';
+    var informacoes = corpo;
+    if (tipo === 'roteiro_entrevista') {
+      var fonte = window.prompt('Para quem será a entrevista? Informe nome, função ou perfil da fonte.');
+      if (!fonte) return;
+      informacoes = 'Fonte a entrevistar: ' + fonte + '\n\nContexto da reportagem:\n' + corpo;
+    }
+    if (tipo === 'acessibilidade_midia') {
+      var caminhoCapa = (document.getElementById('campo-capa') || {}).value || '';
+      var legendaCapa = (document.getElementById('campo-legenda-capa') || {}).value || '';
+      if (!caminhoCapa && !legendaCapa) { farolToast.aviso('Selecione a capa ou informe uma legenda antes de pedir a sugestão.'); return; }
+      informacoes = 'Arquivo da capa: ' + caminhoCapa + '\nLegenda atual: ' + legendaCapa + '\nCrédito: ' + ((document.getElementById('campo-credito-foto') || {}).value || '') + '\nTítulo: ' + assunto;
+    }
+    if (!informacoes) { farolToast.aviso('Escreva o texto ou título da reportagem antes de usar este recurso.'); return; }
+    var original = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Analisando…';
+    fetch(base + '/admin/api-ai-assistant.php', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tipo_conteudo: tipo, modo: 'gerar', assunto: assunto, informacoes: informacoes, csrf_token: csrf })
+    }).then(function (r) { return r.json(); }).then(function (res) {
+      btn.disabled = false; btn.textContent = original;
+      if (!res.sugestoes || !res.sugestoes.length) { farolToast.erro(res.erro || 'Não foi possível gerar sugestões.'); return; }
+      var destino = tipo === 'acessibilidade_midia' ? document.getElementById('ai-apuracao-resultado') : document.getElementById('qual-resultado');
+      if (!destino) return;
+      destino.style.display = 'grid';
+      destino.innerHTML = '<div class="strong text-sm">' + (tipo === 'checagem_fontes' ? 'Pendências de apuração sugeridas' : tipo === 'roteiro_entrevista' ? 'Roteiro de entrevista sugerido' : 'Sugestões de descrição acessível') + '</div>' + res.sugestoes.map(function (s) {
+        return '<div class="card" style="padding:10px"><div>' + escQ(s.texto || '') + '</div><div class="muted text-xs" style="margin-top:4px">' + escQ(s.explicacao || '') + '</div></div>';
+      }).join('');
+    }).catch(function () { btn.disabled = false; btn.textContent = original; farolToast.erro('Falha de comunicação com o assistente.'); });
+  };
+
   window.revisarEditorialIA = function (btn) {
     syncWysiwygToTextarea();
     var tit = (campoTitulo ? campoTitulo.value.trim() : '');
@@ -2100,6 +2157,97 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
       btn.disabled = false; btn.textContent = orig;
       farolToast.erro('Falha de comunicação com o assistente.');
     });
+  };
+
+  window.abrirModalFocoCapa = function () {
+    var imgInp = document.getElementById('campo-imagem-capa') || document.querySelector('[name="imagem_capa"]');
+    var src = imgInp ? imgInp.value.trim() : '';
+    if (!src) { farolToast.aviso('Selecione uma imagem de capa primeiro.'); return; }
+    if (src.indexOf('http') !== 0 && src.indexOf('/') !== 0) src = base + '/' + src;
+    var focoInp = document.getElementById('campo-capa-foco');
+    var cur = focoInp ? focoInp.value : '50% 50%';
+    var m = document.getElementById('modal-foco-capa');
+    if (!m) {
+      m = document.createElement('div');
+      m.id = 'modal-foco-capa';
+      m.className = 'modal';
+      m.innerHTML = '<div class="modal__panel" style="max-width:600px">'
+        + '<div class="modal__head"><h3 class="modal__title">Ponto focal da imagem de capa</h3><button type="button" class="btn btn--sm" onclick="document.getElementById(\'modal-foco-capa\').classList.remove(\'is-open\')">×</button></div>'
+        + '<div class="modal__body" style="display:grid;gap:14px">'
+        + '<p class="muted text-sm" style="margin:0">Clique na imagem para definir o ponto principal (ex.: rosto) e veja abaixo como ficará nos cards da capa.</p>'
+        + '<div style="display:flex;justify-content:center;background:#0f172a;border-radius:10px;border:1px solid var(--line);overflow:hidden">'
+        + '<div id="foco-stage" style="position:relative;display:inline-block;cursor:crosshair;line-height:0">'
+        + '<img id="foco-stage-img" src="" alt="Prévia da capa" style="max-width:100%;max-height:260px;display:block">'
+        + '<span id="foco-dot" style="position:absolute;width:18px;height:18px;border-radius:50%;border:2px solid #fff;background:#e11d48;box-shadow:0 0 0 2px rgba(0,0,0,.45);transform:translate(-50%,-50%);pointer-events:none"></span>'
+        + '</div></div>'
+        + '<div style="display:flex;gap:6px;flex-wrap:wrap">'
+        + '<button type="button" class="btn btn--sm" data-foco-p="50% 20%">Topo (rostos)</button>'
+        + '<button type="button" class="btn btn--sm" data-foco-p="50% 50%">Centro</button>'
+        + '<button type="button" class="btn btn--sm" data-foco-p="50% 80%">Base</button>'
+        + '<button type="button" class="btn btn--sm" data-foco-p="20% 50%">Esquerda</button>'
+        + '<button type="button" class="btn btn--sm" data-foco-p="80% 50%">Direita</button>'
+        + '</div>'
+        + '<div><div class="muted text-sm" style="margin-bottom:6px">Prévia do recorte na capa (16:9):</div>'
+        + '<div style="aspect-ratio:16/9;max-width:280px;border-radius:8px;overflow:hidden;border:1px solid var(--line);background:#0f172a">'
+        + '<img id="foco-preview-img" src="" alt="Recorte 16:9" style="width:100%;height:100%;object-fit:cover;display:block">'
+        + '</div></div></div>'
+        + '<div class="modal__foot"><button type="button" class="btn btn--primary" onclick="document.getElementById(\'modal-foco-capa\').classList.remove(\'is-open\')">Aplicar</button></div>'
+        + '</div>';
+      document.body.appendChild(m);
+      var setFoco = function (val) {
+        if (focoInp) focoInp.value = val;
+        var res = document.getElementById('foco-resumo');
+        if (res) res.textContent = val;
+        var parts = val.split(/\s+/);
+        var dot = document.getElementById('foco-dot');
+        if (dot && parts.length === 2) { dot.style.left = parts[0]; dot.style.top = parts[1]; }
+        var prev = document.getElementById('foco-preview-img');
+        if (prev) prev.style.objectPosition = val;
+      };
+      m.querySelector('#foco-stage-img').addEventListener('click', function (ev) {
+        var r = this.getBoundingClientRect();
+        var x = Math.max(0, Math.min(100, Math.round(((ev.clientX - r.left) / r.width) * 100)));
+        var y = Math.max(0, Math.min(100, Math.round(((ev.clientY - r.top) / r.height) * 100)));
+        setFoco(x + '% ' + y + '%');
+      });
+      m.querySelectorAll('[data-foco-p]').forEach(function (b) {
+        b.addEventListener('click', function () { setFoco(b.getAttribute('data-foco-p')); });
+      });
+    }
+    m.querySelector('#foco-stage-img').src = src;
+    var prev = m.querySelector('#foco-preview-img');
+    if (prev) { prev.src = src; prev.style.objectPosition = cur; }
+    var parts = cur.split(/\s+/);
+    var dot = m.querySelector('#foco-dot');
+    if (dot && parts.length === 2) { dot.style.left = parts[0]; dot.style.top = parts[1]; }
+    m.classList.add('is-open');
+  };
+
+  window.inserirVideoNoEditor = function () {
+    var url = window.prompt('Cole o link do vídeo (YouTube, Vimeo ou arquivo MP4/WebM):');
+    if (!url) return;
+    url = url.trim();
+    var html = '';
+    var yt = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+    var vm = url.match(/vimeo\.com\/(\d+)/);
+    if (yt) {
+      html = '<figure style="margin:18px 0"><div style="position:relative;padding-bottom:56.25%;height:0;overflow:hidden;border-radius:10px;background:#000"><iframe src="https://www.youtube.com/embed/' + yt[1] + '" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0" allowfullscreen loading="lazy"></iframe></div></figure><p><br></p>';
+    } else if (vm) {
+      html = '<figure style="margin:18px 0"><div style="position:relative;padding-bottom:56.25%;height:0;overflow:hidden;border-radius:10px;background:#000"><iframe src="https://player.vimeo.com/video/' + vm[1] + '" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0" allowfullscreen loading="lazy"></iframe></div></figure><p><br></p>';
+    } else if (/^https?:\/\/.+\.(mp4|webm|ogg)(\?.*)?$/i.test(url) || /^\/.+\.(mp4|webm|ogg)(\?.*)?$/i.test(url)) {
+      var safeUrl = url.replace(/"/g, '&quot;');
+      html = '<figure style="margin:18px 0"><video controls preload="metadata" style="width:100%;border-radius:10px;background:#000"><source src="' + safeUrl + '"></video></figure><p><br></p>';
+    } else {
+      farolToast.aviso('Informe um link válido do YouTube, Vimeo ou arquivo MP4/WebM.');
+      return;
+    }
+    var ed = document.getElementById('wysiwyg-editor');
+    if (ed) {
+      ed.focus();
+      document.execCommand('insertHTML', false, html);
+      if (typeof syncWysiwygToTextarea === 'function') syncWysiwygToTextarea();
+      farolToast.sucesso('Vídeo inserido na reportagem.');
+    }
   };
 
   window.carregarNotasEditoriais = function () {

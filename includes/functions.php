@@ -231,7 +231,7 @@ function log_audit(string $acao, ?string $tabela = null, ?int $registro_id = nul
  * Sanitizador de HTML por allowlist estrita para o corpo das matérias.
  * Permite apenas tags e atributos editoriais seguros:
  * p, h2, h3, strong, em, a (href http/https/mailto, rel, target), ul, ol, li,
- * blockquote, img (src de uploads/ ou http/https, alt, title), figure, figcaption, br.
+ * blockquote, img, video/source da biblioteca, figure, figcaption, br.
  * Remove scripts, styles, iframes, atributos on*, javascript:, etc.
  */
 function sanitize_html_content(?string $html): string {
@@ -254,7 +254,7 @@ function sanitize_html_content(?string $html): string {
 
     $allowedTags = [
         'p', 'h2', 'h3', 'strong', 'b', 'em', 'i', 'a',
-        'ul', 'ol', 'li', 'blockquote', 'img', 'figure', 'figcaption', 'br'
+        'ul', 'ol', 'li', 'blockquote', 'img', 'video', 'source', 'figure', 'figcaption', 'br'
     ];
 
     $cleanNode = function (DOMNode $node) use (&$cleanNode, $allowedTags): void {
@@ -301,13 +301,17 @@ function sanitize_html_content(?string $html): string {
                         } elseif (!in_array($attrName, ['href', 'target', 'rel', 'title', 'class'], true)) {
                             $attrsToRemove[] = $attrName;
                         }
-                    } elseif ($tagName === 'img') {
+                    } elseif ($tagName === 'img' || $tagName === 'source') {
                         if ($attrName === 'src') {
                             $lowerSrc = strtolower($attrValue);
                             if (str_starts_with($lowerSrc, 'javascript:') || str_starts_with($lowerSrc, 'vbscript:')) {
                                 $attrsToRemove[] = $attrName;
                             }
-                        } elseif (!in_array($attrName, ['src', 'alt', 'title', 'class', 'loading', 'decoding'], true)) {
+                        } elseif (!in_array($attrName, ['src', 'type', 'alt', 'title', 'class', 'loading', 'decoding'], true)) {
+                            $attrsToRemove[] = $attrName;
+                        }
+                    } elseif ($tagName === 'video') {
+                        if (!in_array($attrName, ['controls', 'preload', 'aria-label', 'title', 'class'], true)) {
                             $attrsToRemove[] = $attrName;
                         }
                     } else {

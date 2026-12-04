@@ -1484,6 +1484,45 @@ a.tag:hover { background: var(--crimson); color: #fff; }
 .editorial-lightbox-caption { margin-top: 12px; color: #e2e8f0; font-size: 13px; font-family: var(--sans); text-align: center; max-width: 680px; line-height: 1.5; }
 .editorial-lightbox-close { position: absolute; top: -44px; right: 0; color: #fff; background: transparent; border: 0; font-size: 30px; line-height: 1; cursor: pointer; padding: 4px 8px; }
 .zoomable-image, .article-prose img, .editorial-body-figure img { cursor: zoom-in; }
+.article-prose video, .editorial-body-figure video { width: 100%; max-width: 100%; border-radius: var(--radius-sm); background: #000; display: block; }
+
+/* ---------- Movimento editorial: sutileza na leitura e nas descobertas ---------- */
+@keyframes portal-rise-in {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes portal-soft-pulse {
+  0%, 100% { transform: scale(1); opacity: .65; }
+  50% { transform: scale(1.22); opacity: 1; }
+}
+.js .portal-reveal {
+  opacity: 0;
+  transform: translateY(20px);
+  will-change: opacity, transform;
+}
+.js .portal-reveal.is-visible {
+  animation: portal-rise-in .58s var(--ease) both;
+}
+.js .listing-grid .news-card.portal-reveal:nth-child(2n).is-visible { animation-delay: .06s; }
+.js .listing-grid .news-card.portal-reveal:nth-child(3n).is-visible { animation-delay: .11s; }
+.home-hero__media .m::after,
+.listing-lead__media::after {
+  content: '';
+  position: absolute;
+  inset: auto 8% 7% auto;
+  width: .45rem;
+  height: .45rem;
+  border-radius: 50%;
+  background: rgba(255,255,255,.86);
+  box-shadow: 0 0 0 .35rem rgba(255,255,255,.16);
+  animation: portal-soft-pulse 2.8s ease-in-out infinite;
+  pointer-events: none;
+}
+.home-hero__media .m::after { display: none; }
+.site-public .card .m { transform: translateZ(0); }
+.site-public .card:hover .m__img { transform: scale(1.055); }
+.site-public .nav__cta:hover { transform: translateY(-1px); box-shadow: 0 7px 14px -9px rgba(136, 22, 35, .75); }
+.site-public .nav__cta:active, .site-public .btn-editorial-primary:active, .site-public .btn-editorial-teal:active { transform: translateY(1px) scale(.985); }
 
 /* ---------- Busca Global do Portal ---------- */
 .nav__search-trigger {
@@ -1582,5 +1621,6 @@ a.tag:hover { background: var(--crimson); color: #fff; }
   .portal-search__foot { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .portal-search__panel { animation: none !important; }
+  .portal-search__panel, .portal-reveal.is-visible, .listing-lead__media::after { animation: none !important; }
+  .js .portal-reveal { opacity: 1; transform: none; }
 }

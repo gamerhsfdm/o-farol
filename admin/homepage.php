@@ -44,6 +44,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_homepage'])) {
             // Ordem dos blocos (valida contra a lista oficial)
             $ordem_nova = implode(',', home_ordem_blocos((string)($_POST['home_ordem'] ?? '')));
             $stmt->execute(['home_ordem', $ordem_nova]);
+
+            // Manchete principal escolhida diretamente
+            $mancheteId = (int)($_POST['manchete_id'] ?? 0);
+            if ($mancheteId > 0) {
+                $pdo->prepare("UPDATE noticias SET posicao_homepage = 'nenhuma' WHERE posicao_homepage = 'manchete_hero' AND id <> ?")->execute([$mancheteId]);
+                $pdo->prepare("UPDATE noticias SET posicao_homepage = 'manchete_hero' WHERE id = ? AND status = 'publicado'")->execute([$mancheteId]);
+            }
+
             log_audit('home_ordem', 'configuracoes', null, 'Página inicial atualizada. Ordem: ' . $ordem_nova);
             $mensagem = "Estrutura da página inicial atualizada e publicada com sucesso!";
         } catch (Exception $e) {
@@ -75,6 +83,40 @@ foreach (array_keys($modulos_definicao) as $kk) {
       . '<button type="submit" name="salvar_homepage" value="1" class="btn btn--primary">' . ui_icon('save') . ' Publicar alterações</button>') ?>
 
   <?= ui_alerts($mensagem, $erro) ?>
+
+  <?php
+    $noticias_pub = [];
+    $manchete_atual_id = 0;
+    if ($pdo) {
+        try {
+            $noticias_pub = $pdo->query("SELECT id, titulo, posicao_homepage FROM noticias WHERE status = 'publicado' ORDER BY publicado_em DESC LIMIT 60")->fetchAll();
+            foreach ($noticias_pub as $np) {
+                if (($np['posicao_homepage'] ?? '') === 'manchete_hero') {
+                    $manchete_atual_id = (int)$np['id'];
+                    break;
+                }
+            }
+        } catch (Throwable $e) {}
+    }
+  ?>
+  <div class="card" style="margin-bottom:20px">
+    <div class="card__head">
+      <h2 class="card__title">Manchete principal da capa</h2>
+    </div>
+    <div class="card__body">
+      <div class="field" style="margin:0">
+        <label class="label" for="select-manchete-id">Escolha qual reportagem publicada ocupa o destaque principal</label>
+        <select name="manchete_id" id="select-manchete-id" class="select">
+          <option value="0">— Manter automática (mais recente) —</option>
+          <?php foreach ($noticias_pub as $np): ?>
+            <option value="<?= (int)$np['id'] ?>" <?= (int)$np['id'] === $manchete_atual_id ? 'selected' : '' ?>>
+              <?= e((string)$np['titulo']) ?>
+            </option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+    </div>
+  </div>
 
   <?php $ordem_atual = home_ordem_blocos((string)($settings['home_ordem'] ?? '')); $blocos_def = home_blocos_disponiveis(); ?>
   <div class="card card--flush" style="margin-bottom:20px">

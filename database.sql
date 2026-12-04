@@ -107,6 +107,9 @@ CREATE TABLE `noticias` (
   `posicao_homepage` ENUM('nenhuma', 'manchete_hero', 'ciencia_tecnica', 'jogos_esportes', 'cultura_empreendedorismo', 'coluna_opiniao') NOT NULL DEFAULT 'nenhuma',
   `ordem_home` INT NOT NULL DEFAULT 0,
   `ordem_edicao` INT NULL,
+  `ajustes_solicitados` TINYINT(1) NOT NULL DEFAULT 0,
+  `checagem_fatos` TEXT NULL,
+  `capa_foco` VARCHAR(20) NOT NULL DEFAULT '50% 50%',
   `visualizacoes` INT NOT NULL DEFAULT 0,
   `meta_keywords` VARCHAR(255) NULL,
   `meta_description` TEXT NULL,
@@ -329,6 +332,18 @@ CREATE TABLE `logs_auditoria` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 17. AUDIÊNCIA: VISUALIZAÇÕES ÚNICAS (1 leitor por matéria por dia, sem IP armazenado)
+-- 18. REGISTRO DE USO DO ASSISTENTE DE IA
+CREATE TABLE `ai_usage_log` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `usuario_id` INT NULL,
+  `tipo_conteudo` VARCHAR(80) NOT NULL,
+  `modo` VARCHAR(80) NOT NULL,
+  `criado_em` DATETIME NOT NULL,
+  UNIQUE KEY `uq_ai_usage` (`usuario_id`, `tipo_conteudo`, `modo`),
+  KEY `idx_ai_usage_criado` (`criado_em`),
+  FOREIGN KEY (`usuario_id`) REFERENCES `usuarios`(`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `visualizacoes_log` (
   `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
   `noticia_id` INT NOT NULL,
@@ -591,7 +606,7 @@ INSERT INTO `configuracoes` (`chave`, `valor`, `grupo`) VALUES
 ('codigo_convite', '', 'acesso'),
 ('checklist_bloqueia', '1', 'editorial'),
 ('backup_manter', '10', 'sistema'),
-('schema_versao', '5', 'sistema'),
+('schema_versao', '7', 'sistema'),
 ('manual_redacao', '', 'editorial'),
 ('glossario_redacao', '', 'editorial'),
 ('home_ordem', 'manchete,destaques,ultimas,editorias,opiniao,campus', 'layout');

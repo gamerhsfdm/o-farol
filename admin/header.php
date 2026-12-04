@@ -137,7 +137,6 @@ $nav_groups = [
         ['jogos.php',       'Jogos escolares',      'trophy',    'conteudo.gerir'],
         ['clube-livro.php', 'Clube do Livro',       'book',      'conteudo.gerir'],
         ['processos.php',   'Processos seletivos',  'calendar',  'conteudo.gerir'],
-        ['flagrantes.php',  'Flagrantes da semana', 'image',     'conteudo.gerir'],
     ],
     'Publicação' => [
         ['edicoes.php',     'Edições',              'newspaper', 'edicoes.gerir'],
