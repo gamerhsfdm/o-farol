@@ -95,13 +95,23 @@ $js_version = (int)@filemtime(__DIR__ . '/../assets/js/portal.js');
 
       <a class="nav__logo-wrap" href="<?= BASE_URL ?>/index.php" aria-label="<?= e($settings['site_nome']) ?> — página inicial">
         <svg class="nav__logo-svg" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
-          <path d="M24 57L28.5 24H35.5L40 57H24Z" fill="#a11d2b"/>
+          <defs>
+            <linearGradient id="farol-tower" x1="24" y1="24" x2="40" y2="57" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#e11d48"/>
+              <stop offset="100%" stop-color="#881623"/>
+            </linearGradient>
+            <linearGradient id="farol-beam" x1="32" y1="12" x2="59" y2="18" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#f59e0b"/>
+              <stop offset="100%" stop-color="#fde68a"/>
+            </linearGradient>
+          </defs>
+          <path d="M24 57L28.5 24H35.5L40 57H24Z" fill="url(#farol-tower)"/>
           <path d="M26.2 41H37.8L36.6 50H27.4L26.2 41Z" fill="#ffffff"/>
           <path d="M28 30.5H36L35.4 36H28.6L28 30.5Z" fill="#ffffff"/>
           <rect x="27" y="20" width="10" height="4" fill="#0f172a"/>
-          <rect x="29.5" y="12.5" width="5" height="7.5" fill="#ffffff" stroke="#0f172a" stroke-width="1.6"/>
+          <rect x="29.5" y="12.5" width="5" height="7.5" fill="#fef3c7" stroke="#0f172a" stroke-width="1.6"/>
           <path d="M28 12.5L32 7.5L36 12.5H28Z" fill="#0f172a"/>
-          <path d="M25 15.5L8 11M25 17.5L5 18M39 15.5L56 11M39 17.5L59 18" stroke="#a11d2b" stroke-width="2" stroke-linecap="round"/>
+          <path d="M25 15.5L8 11M25 17.5L5 18M39 15.5L56 11M39 17.5L59 18" stroke="url(#farol-beam)" stroke-width="2" stroke-linecap="round"/>
           <path d="M16 57H48" stroke="#0f172a" stroke-width="2" stroke-linecap="round"/>
         </svg>
         <span class="nav__logo-text">
