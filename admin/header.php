@@ -82,9 +82,15 @@ if ($pdo_shell) {
         } catch (Exception $e) {
             $pend_cadastros = 0;
         }
+        try {
+            $pend_resets = (int)$pdo_shell->query("SELECT COUNT(*) FROM senha_resets WHERE canal = 'admin' AND token_hash IS NULL AND usado_em IS NULL")->fetchColumn();
+        } catch (Exception $e) {
+            $pend_resets = 0;
+        }
     }
 }
-$nav_badges = ['pautas.php' => $pend_pautas + $pautas_atrasadas + $minhas_pautas, 'comentarios.php' => $pend_coment, 'noticias.php' => $rev_noticias, 'users.php' => $pend_cadastros];
+$pend_resets = $pend_resets ?? 0;
+$nav_badges = ['pautas.php' => $pend_pautas + $pautas_atrasadas + $minhas_pautas, 'comentarios.php' => $pend_coment, 'noticias.php' => $rev_noticias, 'users.php' => $pend_cadastros + $pend_resets];
 
 $notificacoes = [];
 if ($pend_pautas > 0) {
@@ -105,7 +111,10 @@ if ($rev_noticias > 0) {
 if ($pend_cadastros > 0) {
     $notificacoes[] = ['users.php', 'user-plus', $pend_cadastros . ($pend_cadastros === 1 ? ' cadastro aguardando aprovação' : ' cadastros aguardando aprovação'), 'Libere ou recuse o acesso'];
 }
-$notif_total = $pend_pautas + $pautas_atrasadas + $minhas_pautas + $pend_coment + $rev_noticias + $pend_cadastros;
+if ($pend_resets > 0) {
+    $notificacoes[] = ['users.php', 'key', $pend_resets . ($pend_resets === 1 ? ' pedido de redefinição de senha' : ' pedidos de redefinição de senha'), 'Gere o link único para o usuário'];
+}
+$notif_total = $pend_pautas + $pautas_atrasadas + $minhas_pautas + $pend_coment + $rev_noticias + $pend_cadastros + $pend_resets;
 
 // Estrutura do menu (grupos > itens). Item cujo arquivo ainda não existe é exibido desativado.
 $nav_groups = [

@@ -27,8 +27,9 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     $aviso = match ($_GET['motivo'] ?? '') {
         'expirado'   => 'Sua sessão expirou por inatividade. Entre novamente.',
         'desativado' => 'Sua conta foi desativada ou removida. Fale com a coordenação da redação.',
+        'senha'      => 'Sua senha foi alterada. Entre novamente com a nova senha.',
         'saiu'       => 'Você saiu do painel com segurança.',
-        default      => '',
+        default      => ($_GET['msg'] ?? '') === 'senha_redefinida' ? 'Senha alterada. Entre com a nova senha.' : '',
     };
 }
 
@@ -68,6 +69,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $_SESSION['usuario_email'] = $user['email'];
                 $_SESSION['usuario_papel'] = $user['papel'];
                 $_SESSION['trocar_senha'] = !empty($user['trocar_senha']) ? 1 : 0;
+                $_SESSION['usuario_senha_alterada_em'] = (string)($user['senha_alterada_em'] ?? '');
                 $_SESSION['_ultima_atividade'] = time();
                 $_SESSION['_revalidado_em'] = time();
                 unset($_SESSION['csrf_token']);
@@ -149,7 +151,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           <div class="field">
             <div class="row row--between">
               <label class="label" for="login-senha">Senha</label>
-              <?php if ($registro_aberto): ?><a href="<?= BASE_URL ?>/admin/registro.php" class="link text-sm">Solicitar acesso</a><?php endif; ?>
+              <span style="display:inline-flex;gap:10px;align-items:center">
+                <a href="<?= BASE_URL ?>/admin/esqueci-senha.php" class="link text-sm">Esqueci minha senha</a>
+                <?php if ($registro_aberto): ?><a href="<?= BASE_URL ?>/admin/registro.php" class="link text-sm">Solicitar acesso</a><?php endif; ?>
+              </span>
             </div>
             <input type="password" id="login-senha" name="senha" required autocomplete="current-password" placeholder="••••••••" class="input">
           </div>

@@ -68,7 +68,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
 
                     $novoHash = password_hash($nova_senha, PASSWORD_DEFAULT);
-                    $stmt = $pdo->prepare("UPDATE usuarios SET nome = ?, email = ?, senha = ?, trocar_senha = 0 WHERE id = ?");
+                    $stmt = $pdo->prepare("UPDATE usuarios SET nome = ?, email = ?, senha = ?, trocar_senha = 0, senha_alterada_em = NOW() WHERE id = ?");
                     $stmt->execute([$nome, $email, $novoHash, $userId]);
                     $_SESSION['trocar_senha'] = 0;
                     session_regenerate_id(true);

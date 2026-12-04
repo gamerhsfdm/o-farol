@@ -38,6 +38,7 @@ CREATE TABLE `usuarios` (
   `bloqueado_ate` DATETIME NULL,
   `cadastro_pendente` TINYINT(1) NOT NULL DEFAULT 0,
   `trocar_senha` TINYINT(1) NOT NULL DEFAULT 0,
+  `senha_alterada_em` DATETIME NULL,
   `criado_em` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   `atualizado_em` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -353,7 +354,6 @@ CREATE TABLE `buscas_log` (
   KEY `idx_busca_criado` (`criado_em`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-<<<<<<< HEAD
 -- 19. BANCO DE FONTES E ENTREVISTADOS
 CREATE TABLE `fontes` (
   `id` INT AUTO_INCREMENT PRIMARY KEY,
@@ -394,8 +394,22 @@ CREATE TABLE `noticia_correcoes` (
   CONSTRAINT `fk_corr_noticia` FOREIGN KEY (`noticia_id`) REFERENCES `noticias`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-=======
->>>>>>> aaabe057671568eecc531b089d24084a58b15884
+-- 21. REDEFINIÇÃO DE SENHA
+CREATE TABLE `senha_resets` (
+  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `usuario_id` INT NOT NULL,
+  `token_hash` CHAR(64) NULL UNIQUE,
+  `canal` ENUM('email','admin') NOT NULL DEFAULT 'email',
+  `expira_em` DATETIME NULL,
+  `usado_em` DATETIME NULL,
+  `atendido_por` INT NULL,
+  `ip` VARCHAR(45) NULL,
+  `criado_em` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY `idx_sr_usuario_criado` (`usuario_id`, `criado_em`),
+  KEY `idx_sr_expira` (`expira_em`),
+  CONSTRAINT `fk_sr_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ========================================================
 -- CARGA DE DADOS INICIAIS FIÉIS À IMAGEM DE REFERÊNCIA
 -- ========================================================
@@ -577,11 +591,7 @@ INSERT INTO `configuracoes` (`chave`, `valor`, `grupo`) VALUES
 ('codigo_convite', '', 'acesso'),
 ('checklist_bloqueia', '1', 'editorial'),
 ('backup_manter', '10', 'sistema'),
-<<<<<<< HEAD
-('schema_versao', '3', 'sistema'),
+('schema_versao', '5', 'sistema'),
 ('manual_redacao', '', 'editorial'),
 ('glossario_redacao', '', 'editorial'),
 ('home_ordem', 'manchete,destaques,ultimas,editorias,opiniao,campus', 'layout');
-=======
-('schema_versao', '2', 'sistema');
->>>>>>> aaabe057671568eecc531b089d24084a58b15884

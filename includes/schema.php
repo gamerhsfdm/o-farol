@@ -9,7 +9,7 @@
  */
 declare(strict_types=1);
 
-const FAROL_SCHEMA_VERSAO = 4;
+const FAROL_SCHEMA_VERSAO = 5;
 
 function farol_coluna_existe(PDO $pdo, string $tabela, string $coluna): bool
 {
@@ -162,6 +162,23 @@ function farol_garantir_schema(): void
         // --- Editor: pedido de ajustes do orientador e checagem de fatos persistida ---
         farol_add_coluna($pdo, 'noticias', 'ajustes_solicitados', 'TINYINT(1) NOT NULL DEFAULT 0');
         farol_add_coluna($pdo, 'noticias', 'checagem_fatos', 'TEXT NULL');
+
+        // --- v5: Redefinição segura de senha + invalidação de sessões ---
+        farol_add_coluna($pdo, 'usuarios', 'senha_alterada_em', 'DATETIME NULL');
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `senha_resets` (
+            `id` INT AUTO_INCREMENT PRIMARY KEY,
+            `usuario_id` INT NOT NULL,
+            `token_hash` CHAR(64) NULL UNIQUE,
+            `canal` ENUM('email','admin') NOT NULL DEFAULT 'email',
+            `expira_em` DATETIME NULL,
+            `usado_em` DATETIME NULL,
+            `atendido_por` INT NULL,
+            `ip` VARCHAR(45) NULL,
+            `criado_em` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            KEY `idx_sr_usuario_criado` (`usuario_id`, `criado_em`),
+            KEY `idx_sr_expira` (`expira_em`),
+            CONSTRAINT `fk_sr_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios`(`id`) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
         farol_config_salvar($pdo, 'schema_versao', (string)FAROL_SCHEMA_VERSAO);
     } catch (Throwable $e) {

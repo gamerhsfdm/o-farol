@@ -363,6 +363,7 @@ function sanitize_html_content(?string $html): string {
 require_once __DIR__ . '/security.php';
 require_once __DIR__ . '/permissions.php';
 require_once __DIR__ . '/schema.php';
+require_once __DIR__ . '/mail.php';
 require_once __DIR__ . '/checklist.php';
 require_once __DIR__ . '/workflow.php';
 require_once __DIR__ . '/analytics.php';

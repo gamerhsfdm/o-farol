@@ -32,7 +32,7 @@ if (!$pdo) {
     exit(1);
 }
 
-$st = $pdo->prepare("UPDATE usuarios SET senha = ?, ativo = 1, cadastro_pendente = 0, trocar_senha = 0, tentativas_falhas = 0, bloqueado_ate = NULL WHERE email = ?");
+$st = $pdo->prepare("UPDATE usuarios SET senha = ?, ativo = 1, cadastro_pendente = 0, trocar_senha = 0, tentativas_falhas = 0, bloqueado_ate = NULL, senha_alterada_em = NOW() WHERE email = ?");
 $st->execute([password_hash($senha, PASSWORD_DEFAULT), $email]);
 
 if ($st->rowCount() === 0) {

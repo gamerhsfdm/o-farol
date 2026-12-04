@@ -146,12 +146,17 @@ function farol_revalidar_sessao(): void
         return;
     }
     try {
-        $st = $pdo->prepare("SELECT ativo, papel, nome FROM usuarios WHERE id = ? LIMIT 1");
+        $st = $pdo->prepare("SELECT ativo, papel, nome, senha_alterada_em FROM usuarios WHERE id = ? LIMIT 1");
         $st->execute([user_id()]);
         $u = $st->fetch();
         if (!$u || !(int)$u['ativo']) {
             farol_encerrar_sessao();
             header('Location: ' . BASE_URL . '/admin/index.php?motivo=desativado');
+            exit;
+        }
+        if (isset($_SESSION['usuario_senha_alterada_em']) && (string)($u['senha_alterada_em'] ?? '') !== (string)$_SESSION['usuario_senha_alterada_em']) {
+            farol_encerrar_sessao();
+            header('Location: ' . BASE_URL . '/admin/index.php?motivo=senha');
             exit;
         }
         $_SESSION['usuario_papel'] = $u['papel'];

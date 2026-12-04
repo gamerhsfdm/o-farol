@@ -177,6 +177,50 @@ if ($pdo) {
     }
 }
 
+$link_reset_gerado = '';
+$link_reset_nome = '';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['gerar_link_reset'])) {
+    if (!verify_csrf($_POST['csrf_token'] ?? '')) {
+        $erro = 'Sessão expirada. Recarregue a página e tente novamente.';
+    } elseif ($pdo) {
+        $resetId = (int)($_POST['reset_id'] ?? 0);
+        try {
+            $stR = $pdo->prepare("SELECT sr.id, sr.usuario_id, u.nome, u.ativo, u.cadastro_pendente FROM senha_resets sr INNER JOIN usuarios u ON u.id = sr.usuario_id WHERE sr.id = ? AND sr.canal = 'admin' AND sr.token_hash IS NULL AND sr.usado_em IS NULL LIMIT 1");
+            $stR->execute([$resetId]);
+            $req = $stR->fetch();
+            if ($req && (int)$req['ativo'] === 1 && (int)$req['cadastro_pendente'] === 0) {
+                $uidR = (int)$req['usuario_id'];
+                $token = bin2hex(random_bytes(32));
+                $hash  = hash('sha256', $token);
+                $pdo->prepare("UPDATE senha_resets SET usado_em = NOW() WHERE usuario_id = ? AND usado_em IS NULL AND id <> ?")->execute([$uidR, $resetId]);
+                $pdo->prepare("UPDATE senha_resets SET token_hash = ?, expira_em = DATE_ADD(NOW(), INTERVAL 30 MINUTE), atendido_por = ? WHERE id = ?")->execute([$hash, user_id(), $resetId]);
+                $baseLink = farol_app_url() !== '' ? farol_app_url() : BASE_URL;
+                $link_reset_gerado = $baseLink . '/admin/redefinir-senha.php?token=' . $token;
+                $link_reset_nome = (string)$req['nome'];
+                log_audit('reset_link_admin', 'usuarios', $uidR, 'Link de redefinição gerado pelo administrador');
+            } else {
+                $erro = 'Pedido inválido ou conta inativa.';
+            }
+        } catch (Throwable $e) {
+            $erro = farol_erro_seguro($e, 'Erro ao gerar link de redefinição.');
+        }
+    }
+}
+
+$pedidos_reset = [];
+if ($pdo) {
+    try {
+        $pedidos_reset = $pdo->query("
+            SELECT sr.id, sr.usuario_id, sr.criado_em, u.nome, u.email
+            FROM senha_resets sr
+            INNER JOIN usuarios u ON u.id = sr.usuario_id
+            WHERE sr.canal = 'admin' AND sr.token_hash IS NULL AND sr.usado_em IS NULL
+            ORDER BY sr.criado_em DESC
+        ")->fetchAll();
+    } catch (Throwable $e) {}
+}
+
 // Papéis disponíveis com descrições amigáveis
 $papeis = [
     'admin' => ['nome' => 'Administrador', 'desc' => 'Acesso total a todas as configurações e equipe', 'cor' => 'bg-red-50 text-red-700 border-red-200'],
@@ -190,6 +234,46 @@ $papeis = [
     '<button type="button" class="btn btn--primary" data-modal-open="modal-novo-usuario">' . ui_icon('user-plus') . ' Novo membro da equipe</button>') ?>
 
 <?= ui_alerts(strip_tags((string)$sucesso), (string)$erro) ?>
+
+<?php if ($link_reset_gerado !== ''): ?>
+  <div class="card" style="margin-bottom:18px;border-left:3px solid var(--brand,#0e3a4b)">
+    <div class="card__body">
+      <div class="row row--between" style="margin-bottom:8px">
+        <strong class="text-sm">Link de redefinição gerado para <?= e($link_reset_nome) ?></strong>
+        <span class="badge badge--warn">Válido por 30 min · Uso único</span>
+      </div>
+      <p class="muted text-sm" style="margin:0 0 10px">Copie e entregue este link à pessoa. Por segurança, ele não será exibido novamente.</p>
+      <div class="row" style="gap:8px">
+        <input type="text" class="input" readonly value="<?= e($link_reset_gerado) ?>" onclick="this.select()" style="font-family:var(--mono,monospace);font-size:12px">
+        <button type="button" class="btn btn--primary" data-copy="<?= e($link_reset_gerado) ?>">Copiar link</button>
+      </div>
+    </div>
+  </div>
+<?php endif; ?>
+
+<?php if (!empty($pedidos_reset)): ?>
+  <div class="card" style="margin-bottom:18px">
+    <div class="card__head">
+      <h2 class="card__title">Pedidos de redefinição de senha</h2>
+      <span class="badge badge--warn"><?= count($pedidos_reset) ?></span>
+    </div>
+    <div class="card__body" style="display:grid;gap:10px">
+      <?php foreach ($pedidos_reset as $pr): ?>
+        <div class="row row--between" style="padding:10px 12px;border:1px solid var(--line);border-radius:8px;gap:12px">
+          <div>
+            <strong><?= e((string)$pr['nome']) ?></strong>
+            <div class="muted text-sm"><?= e((string)$pr['email']) ?> · <?= e(date('d/m/Y H:i', strtotime((string)$pr['criado_em']))) ?></div>
+          </div>
+          <form method="POST" action="">
+            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+            <input type="hidden" name="reset_id" value="<?= (int)$pr['id'] ?>">
+            <button type="submit" name="gerar_link_reset" value="1" class="btn btn--sm btn--primary">Gerar link de redefinição</button>
+          </form>
+        </div>
+      <?php endforeach; ?>
+    </div>
+  </div>
+<?php endif; ?>
 
 <?php $tons_papel = ['admin' => 'accent', 'editor_chefe' => 'warn', 'editor' => 'ok', 'colaborador' => 'info']; ?>
 
