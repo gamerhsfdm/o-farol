@@ -364,6 +364,61 @@ require_once __DIR__ . '/security.php';
 require_once __DIR__ . '/permissions.php';
 require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/mail.php';
+
+/** Verifica se um módulo da página inicial está ativo e dentro da janela de agendamento. */
+function farol_modulo_ativo(string $chave): bool
+{
+    if (farol_config($chave, '1') !== '1') {
+        return false;
+    }
+    $hoje = date('Y-m-d');
+    $inicio = trim(farol_config($chave . '_inicio', ''));
+    $fim    = trim(farol_config($chave . '_fim', ''));
+    if ($inicio !== '' && $hoje < $inicio) {
+        return false;
+    }
+    if ($fim !== '' && $hoje > $fim) {
+        return false;
+    }
+    return true;
+}
+
+/** Otimiza imagem enviada (redimensiona até 1600px e gera versão .webp quando GD suportar). */
+function farol_otimizar_imagem(string $caminhoArquivo, int $maxLargura = 1600, int $qualidade = 82): string
+{
+    if (!is_file($caminhoArquivo) || !function_exists('imagewebp')) {
+        return $caminhoArquivo;
+    }
+    $info = @getimagesize($caminhoArquivo);
+    if (!$info || empty($info[0]) || empty($info[1])) {
+        return $caminhoArquivo;
+    }
+    [$w, $h, $tipo] = $info;
+    $img = match ($tipo) {
+        IMAGETYPE_JPEG => @imagecreatefromjpeg($caminhoArquivo),
+        IMAGETYPE_PNG  => @imagecreatefrompng($caminhoArquivo),
+        default        => null,
+    };
+    if (!$img) {
+        return $caminhoArquivo;
+    }
+    if ($w > $maxLargura) {
+        $nh = (int)round($h * ($maxLargura / $w));
+        $dst = imagecreatetruecolor($maxLargura, $nh);
+        imagealphablending($dst, false);
+        imagesavealpha($dst, true);
+        imagecopyresampled($dst, $img, 0, 0, 0, 0, $maxLargura, $nh, $w, $h);
+        imagedestroy($img);
+        $img = $dst;
+    }
+    $webp = preg_replace('/\.(jpe?g|png)$/i', '.webp', $caminhoArquivo);
+    if ($webp && $webp !== $caminhoArquivo && @imagewebp($img, $webp, $qualidade)) {
+        imagedestroy($img);
+        return $webp;
+    }
+    imagedestroy($img);
+    return $caminhoArquivo;
+}
 require_once __DIR__ . '/checklist.php';
 require_once __DIR__ . '/workflow.php';
 require_once __DIR__ . '/analytics.php';

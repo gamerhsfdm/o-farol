@@ -36,6 +36,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_homepage'])) {
             foreach (array_keys($modulos_definicao) as $chave) {
                 $valor = isset($_POST[$chave]) ? '1' : '0';
                 $stmt->execute([$chave, $valor]);
+                $ini = trim((string)($_POST[$chave . '_inicio'] ?? ''));
+                $fim = trim((string)($_POST[$chave . '_fim'] ?? ''));
+                $stmt->execute([$chave . '_inicio', preg_match('/^\d{4}-\d{2}-\d{2}$/', $ini) ? $ini : '']);
+                $stmt->execute([$chave . '_fim', preg_match('/^\d{4}-\d{2}-\d{2}$/', $fim) ? $fim : '']);
             }
             // Ordem dos blocos (valida contra a lista oficial)
             $ordem_nova = implode(',', home_ordem_blocos((string)($_POST['home_ordem'] ?? '')));

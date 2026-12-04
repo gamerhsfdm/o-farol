@@ -9,7 +9,7 @@
  */
 declare(strict_types=1);
 
-const FAROL_SCHEMA_VERSAO = 5;
+const FAROL_SCHEMA_VERSAO = 6;
 
 function farol_coluna_existe(PDO $pdo, string $tabela, string $coluna): bool
 {
@@ -179,6 +179,9 @@ function farol_garantir_schema(): void
             KEY `idx_sr_expira` (`expira_em`),
             CONSTRAINT `fk_sr_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios`(`id`) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+        // --- v6: Ponto focal da imagem de capa ---
+        farol_add_coluna($pdo, 'noticias', 'capa_foco', "VARCHAR(20) NOT NULL DEFAULT '50% 50%'");
 
         farol_config_salvar($pdo, 'schema_versao', (string)FAROL_SCHEMA_VERSAO);
     } catch (Throwable $e) {

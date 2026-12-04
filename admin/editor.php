@@ -197,6 +197,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
     $citacao_destaque = trim($_POST['citacao_destaque'] ?? '');
     $citacao_autor = trim($_POST['citacao_autor'] ?? '');
     $legenda_capa = trim($_POST['legenda_capa'] ?? '');
+    $capa_foco = trim($_POST['capa_foco'] ?? '50% 50%');
+    if (!preg_match('/^\d{1,3}%\s+\d{1,3}%$/', $capa_foco)) { $capa_foco = '50% 50%'; }
     $credito_foto = trim($_POST['credito_foto'] ?? '');
     $posicao_homepage = trim($_POST['posicao_homepage'] ?? 'nenhuma');
     $ordem_home = (int)($_POST['ordem_home'] ?? 0);
@@ -253,10 +255,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
                 }
                 $slug = farol_slug_unico($pdo, $slug, $id);
                 if ($id > 0) {
-                    $stmtUp = $pdo->prepare("UPDATE noticias SET categoria_id = ?, edicao_id = ?, titulo = ?, subtitulo = ?, conteudo = ?, chapeu = ?, citacao_destaque = ?, citacao_autor = ?, imagem_capa = ?, legenda_capa = ?, credito_foto = ?, posicao_homepage = ?, ordem_home = ?, meta_keywords = ?, meta_description = ?, slug = ?, tempo_leitura = ?, professor_orientador = ?, status = ?, agendado_para = ?, publicado_em = CASE WHEN ? = 'publicado' AND publicado_em IS NULL THEN NOW() ELSE publicado_em END, atualizado_em = NOW() WHERE id = ?");
+                    $stmtUp = $pdo->prepare("UPDATE noticias SET categoria_id = ?, edicao_id = ?, titulo = ?, subtitulo = ?, conteudo = ?, chapeu = ?, citacao_destaque = ?, citacao_autor = ?, imagem_capa = ?, capa_foco = ?, legenda_capa = ?, credito_foto = ?, posicao_homepage = ?, ordem_home = ?, meta_keywords = ?, meta_description = ?, slug = ?, tempo_leitura = ?, professor_orientador = ?, status = ?, agendado_para = ?, publicado_em = CASE WHEN ? = 'publicado' AND publicado_em IS NULL THEN NOW() ELSE publicado_em END, atualizado_em = NOW() WHERE id = ?");
                     $stmtUp->execute([
                         $categoria_id, $edicao_id, $titulo, $subtitulo, $conteudo,
-                        $chapeu, $citacao_destaque, $citacao_autor, $imagem_capa,
+                        $chapeu, $citacao_destaque, $citacao_autor, $imagem_capa, $capa_foco,
                         $legenda_capa, $credito_foto, $posicao_homepage, $ordem_home,
                         $meta_keywords, $meta_description, $slug, $tempo_leitura,
                         $orientador, $status_novo, $agendado_para, $status_novo, $id
@@ -287,10 +289,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao_salvar'])) {
                     log_audit('editar_noticia', 'noticias', $id, "Reportagem '{$titulo}' atualizada");
                     $mensagem = "Reportagem atualizada com sucesso como " . strtoupper($status_novo) . "!";
                 } else {
-                    $stmtIn = $pdo->prepare("INSERT INTO noticias (categoria_id, edicao_id, titulo, subtitulo, conteudo, chapeu, citacao_destaque, citacao_autor, imagem_capa, legenda_capa, credito_foto, posicao_homepage, ordem_home, meta_keywords, meta_description, slug, tempo_leitura, professor_orientador, status, agendado_para, publicado_em, criado_em, criado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 'publicado' THEN NOW() ELSE NULL END, NOW(), ?)");
+                    $stmtIn = $pdo->prepare("INSERT INTO noticias (categoria_id, edicao_id, titulo, subtitulo, conteudo, chapeu, citacao_destaque, citacao_autor, imagem_capa, capa_foco, legenda_capa, credito_foto, posicao_homepage, ordem_home, meta_keywords, meta_description, slug, tempo_leitura, professor_orientador, status, agendado_para, publicado_em, criado_em, criado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 'publicado' THEN NOW() ELSE NULL END, NOW(), ?)");
                     $stmtIn->execute([
                         $categoria_id, $edicao_id, $titulo, $subtitulo, $conteudo,
-                        $chapeu, $citacao_destaque, $citacao_autor, $imagem_capa,
+                        $chapeu, $citacao_destaque, $citacao_autor, $imagem_capa, $capa_foco,
                         $legenda_capa, $credito_foto, $posicao_homepage, $ordem_home,
                         $meta_keywords, $meta_description, $slug, $tempo_leitura,
                         $orientador, $status_novo, $agendado_para, $status_novo, user_id() ?: null
@@ -725,6 +727,15 @@ if (can('noticias.publicar') && can_set_status('publicado')) {
           <div class="field">
             <label class="label" for="campo-legenda-capa">Legenda da Foto de Capa</label>
             <textarea name="legenda_capa" id="campo-legenda-capa" rows="2" placeholder="Descreva o que acontece na fotografia..." class="textarea"><?= e((string)($noticia['legenda_capa'] ?? '')) ?></textarea>
+          </div>
+          <div class="field">
+            <label class="label">Ponto focal da capa</label>
+            <input type="hidden" name="capa_foco" id="campo-capa-foco" value="<?= e((string)($noticia['capa_foco'] ?? '50% 50%')) ?>">
+            <div style="display:flex;gap:6px;flex-wrap:wrap" id="foco-presets">
+              <?php foreach (['50% 20%' => 'Topo (rostos)', '50% 50%' => 'Centro', '50% 80%' => 'Base', '20% 50%' => 'Esquerda', '80% 50%' => 'Direita'] as $val => $lbl): ?>
+                <button type="button" class="btn btn--sm <?= ($noticia['capa_foco'] ?? '50% 50%') === $val ? 'btn--primary' : '' ?>" onclick="document.getElementById('campo-capa-foco').value='<?= $val ?>';this.parentNode.querySelectorAll('button').forEach(function(b){b.classList.remove('btn--primary')});this.classList.add('btn--primary')"><?= $lbl ?></button>
+              <?php endforeach; ?>
+            </div>
           </div>
           <div class="field">
             <label class="label" for="campo-credito-foto">Crédito Fotográfico</label>
