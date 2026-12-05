@@ -79,7 +79,7 @@ $total_paginas = ceil($total_noticias / $por_pagina);
         <?php if (!empty($lead_cat['imagem_capa'])): ?>
           <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode($lead_cat['slug']) ?>" class="listing-lead__media">
             <img src="<?= BASE_URL ?>/<?= e($lead_cat['imagem_capa']) ?>"
-                 alt="<?= e($lead_cat['titulo']) ?>"
+                 alt="<?= e($lead_cat['titulo']) ?>"<?= capa_foco_style($lead_cat['capa_foco'] ?? null) ?>
                  fetchpriority="high">
           </a>
         <?php else: ?>
@@ -100,7 +100,7 @@ $total_paginas = ceil($total_noticias / $por_pagina);
               $lead_authors_q = null;
               if ($pdo) {
                 try {
-                  $sa = $pdo->prepare("SELECT u.nome FROM usuarios u JOIN noticia_autores na ON u.id = na.usuario_id WHERE na.noticia_id = ? ORDER BY na.ordem");
+                  $sa = $pdo->prepare("SELECT a.nome FROM autores a JOIN noticia_autores na ON a.id = na.autor_id WHERE na.noticia_id = ? ORDER BY a.nome");
                   $sa->execute([$lead_cat['id']]);
                   $lead_names = $sa->fetchAll(PDO::FETCH_COLUMN);
                   if ($lead_names) $lead_authors_q = implode(', ', $lead_names);
@@ -134,7 +134,7 @@ $total_paginas = ceil($total_noticias / $por_pagina);
           </div>
           <?php if ($has_img): ?>
             <div class="news-card__thumb">
-              <img src="<?= BASE_URL ?>/<?= e($item['imagem_capa']) ?>" alt="<?= e($item['titulo']) ?>" loading="lazy" decoding="async">
+              <img src="<?= BASE_URL ?>/<?= e($item['imagem_capa']) ?>" alt="<?= e($item['titulo']) ?>" loading="lazy" decoding="async"<?= capa_foco_style($item['capa_foco'] ?? null) ?>>
             </div>
           <?php else: ?>
             <div class="news-card__no-img"><?= e(category_label($categoria['nome'])) ?></div>

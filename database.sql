@@ -291,6 +291,7 @@ CREATE TABLE `media_library` (
   `credito` VARCHAR(150) NULL,
   `criado_por` INT NULL,
   `criado_em` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY `idx_media_caminho` (`caminho`(191)),
   FOREIGN KEY (`criado_por`) REFERENCES `usuarios`(`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -606,7 +607,7 @@ INSERT INTO `configuracoes` (`chave`, `valor`, `grupo`) VALUES
 ('codigo_convite', '', 'acesso'),
 ('checklist_bloqueia', '1', 'editorial'),
 ('backup_manter', '10', 'sistema'),
-('schema_versao', '7', 'sistema'),
+('schema_versao', '8', 'sistema'),
 ('manual_redacao', '', 'editorial'),
 ('glossario_redacao', '', 'editorial'),
 ('home_ordem', 'manchete,destaques,ultimas,editorias,opiniao,campus', 'layout');

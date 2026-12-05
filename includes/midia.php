@@ -246,6 +246,7 @@ function farol_midia_converter_webp(PDO $pdo, int $id): array
         return ['ok' => false, 'erro' => farol_erro_seguro($e, 'Não foi possível atualizar as referências da imagem.')];
     }
     @unlink($antigoAbs);
+    farol_midia_thumb_limpar($antigoRel);
     log_audit('media_otimizada', 'media_library', $id, "Imagem #{$id} convertida para WebP (" . round($antes / 1024) . ' KB → ' . round($depois / 1024) . ' KB)');
     return ['ok' => true, 'antes' => $antes, 'depois' => $depois, 'caminho' => $novoRel];
 }
@@ -270,6 +271,97 @@ function farol_midia_excluir(PDO $pdo, int $id, bool $forcar = false): array
     if (is_file($abs) && str_starts_with(farol_midia_norm((string)$m['caminho']), 'uploads/')) {
         @unlink($abs);
     }
+    farol_midia_thumb_limpar((string)$m['caminho']);
     log_audit('media_excluida', 'media_library', $id, "Imagem '{$m['nome_arquivo']}' excluída da biblioteca");
     return ['ok' => true];
+}
+
+/** Pasta (fora da área pública) onde ficam as miniaturas geradas para a biblioteca. */
+function farol_midia_thumb_dir(): string
+{
+    return __DIR__ . '/../storage/thumbs/';
+}
+
+/** Caminho absoluto da miniatura de uma imagem (ela pode ainda não existir). */
+function farol_midia_thumb_abs(string $caminho, int $largura = 480): string
+{
+    return farol_midia_thumb_dir() . sha1(farol_midia_norm($caminho)) . '-' . $largura . '.jpg';
+}
+
+/**
+ * Gera (e reaproveita) a miniatura em JPEG de uma imagem da biblioteca. Imagens de vários MB
+ * não precisam ser baixadas inteiras só para aparecer num quadradinho da grade.
+ *
+ * @return string|null caminho absoluto da miniatura, ou null se não foi possível gerar
+ */
+function farol_midia_thumb(string $caminho, int $largura = 480): ?string
+{
+    $largura = max(120, min(1200, $largura));
+    $origem = __DIR__ . '/../' . farol_midia_norm($caminho);
+    if (!str_starts_with(farol_midia_norm($caminho), 'uploads/') || !is_file($origem)) {
+        return null;
+    }
+    $destino = farol_midia_thumb_abs($caminho, $largura);
+    if (is_file($destino) && filemtime($destino) >= filemtime($origem)) {
+        return $destino;
+    }
+    if (!function_exists('imagecreatetruecolor') || !function_exists('imagejpeg')) {
+        return null;
+    }
+    $info = @getimagesize($origem);
+    if (!$info) {
+        return null;
+    }
+    [$w, $h, $tipo] = $info;
+    $criar = [
+        IMAGETYPE_JPEG => 'imagecreatefromjpeg', IMAGETYPE_PNG => 'imagecreatefrompng',
+        IMAGETYPE_GIF => 'imagecreatefromgif', IMAGETYPE_WEBP => 'imagecreatefromwebp',
+    ][$tipo] ?? null;
+    if ($criar === null || !function_exists($criar) || $w < 1 || $h < 1) {
+        return null;
+    }
+    // A decodificação ocupa ~4 bytes por pixel: sobe o limite quando preciso e desiste se não couber.
+    $precisa = (int)($w * $h * 5) + 32 * 1024 * 1024;
+    $limite = ini_get('memory_limit');
+    $limiteBytes = $limite === '-1' ? PHP_INT_MAX : (int)$limite * (stripos((string)$limite, 'g') !== false ? 1073741824 : (stripos((string)$limite, 'k') !== false ? 1024 : 1048576));
+    if ($limiteBytes < $precisa) {
+        @ini_set('memory_limit', (string)(int)ceil($precisa / 1048576) . 'M');
+        $limite2 = ini_get('memory_limit');
+        if ($limite2 !== '-1' && (int)$limite2 * 1048576 < $precisa) {
+            return null;
+        }
+    }
+    $img = @$criar($origem);
+    if (!$img) {
+        return null;
+    }
+    if ($tipo === IMAGETYPE_JPEG && function_exists('exif_read_data')) {
+        $exif = @exif_read_data($origem);
+        $rot = [3 => 180, 6 => -90, 8 => 90][(int)($exif['Orientation'] ?? 1)] ?? 0;
+        if ($rot !== 0 && function_exists('imagerotate') && ($r = imagerotate($img, $rot, 0))) {
+            $img = $r;
+        }
+    }
+    $w = imagesx($img);
+    $h = imagesy($img);
+    $nw = min($largura, $w);
+    $nh = max(1, (int)round($h * ($nw / $w)));
+    $thumb = imagecreatetruecolor($nw, $nh);
+    imagefill($thumb, 0, 0, imagecolorallocate($thumb, 255, 255, 255));
+    imagecopyresampled($thumb, $img, 0, 0, 0, 0, $nw, $nh, $w, $h);
+    imagedestroy($img);
+    if (!is_dir(farol_midia_thumb_dir())) {
+        @mkdir(farol_midia_thumb_dir(), 0755, true);
+    }
+    $ok = @imagejpeg($thumb, $destino, 78);
+    imagedestroy($thumb);
+    return $ok && is_file($destino) ? $destino : null;
+}
+
+/** Apaga as miniaturas de uma imagem (ao excluir ou trocar o arquivo). */
+function farol_midia_thumb_limpar(string $caminho): void
+{
+    foreach (glob(farol_midia_thumb_dir() . sha1(farol_midia_norm($caminho)) . '-*.jpg') ?: [] as $t) {
+        @unlink($t);
+    }
 }

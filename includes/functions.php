@@ -28,6 +28,33 @@ function e(?string $string): string {
 }
 
 /**
+ * URL pública de uma mídia guardada no banco (caminho relativo como "uploads/media/x.jpg",
+ * caminho absoluto ou URL completa). Nunca retorna caminho vazio.
+ */
+function media_url(?string $caminho): string {
+    $caminho = trim((string)$caminho);
+    if ($caminho === '') {
+        return '';
+    }
+    if (preg_match('#^(https?:)?//#i', $caminho) || str_starts_with($caminho, 'data:')) {
+        return $caminho;
+    }
+    return BASE_URL . '/' . ltrim($caminho, '/');
+}
+
+/**
+ * Atributo style com o ponto focal da capa (ex.: "50% 20%"), já escapado.
+ * Retorna '' quando o valor é vazio, padrão ou inválido.
+ */
+function capa_foco_style(?string $foco): string {
+    $foco = trim((string)$foco);
+    if ($foco === '' || $foco === '50% 50%' || !preg_match('/^\d{1,3}%\s+\d{1,3}%$/', $foco)) {
+        return '';
+    }
+    return ' style="object-position: ' . e($foco) . '"';
+}
+
+/**
  * Gera ou recupera token CSRF para formulários
  */
 function csrf_token(): string {

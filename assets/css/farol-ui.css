@@ -980,7 +980,10 @@ a.tag:hover { background: var(--crimson); color: #fff; }
 .article-prose ul { list-style: disc; }
 .article-prose ol { list-style: decimal; }
 .article-prose li + li { margin-top: 0.45em; }
-.article-prose img { display: block; margin: 1.85em auto; border-radius: var(--radius-sm); }
+.article-prose img { display: block; margin: 1.85em auto; border-radius: var(--radius-sm); max-width: 100%; height: auto; }
+.article-prose figure, .editorial-body-figure { max-width: 100%; margin-inline: 0; }
+.editorial-body-figure img { max-width: 100%; height: auto; max-height: 80vh; object-fit: contain; }
+.site-public img, .site-public video { max-width: 100%; }
 
 .art-advisor {
   margin-top: 2.25rem; padding: 1rem 1.25rem;

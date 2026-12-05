@@ -138,7 +138,7 @@ $filtro_uso = in_array($_GET['uso'] ?? '', ['sim', 'nao'], true) ? $_GET['uso'] 
 $filtro_alt = ($_GET['alt'] ?? '') === 'faltando' ? 'faltando' : '';
 $fotos = [];
 $mapa_uso = [];
-$resumo_m = ['total' => 0, 'nao_usadas' => 0, 'bytes_nao_usadas' => 0, 'sem_alt' => 0, 'convertiveis' => 0, 'bytes' => 0];
+$resumo_m = ['total' => 0, 'nao_usadas' => 0, 'bytes_nao_usadas' => 0, 'sem_alt' => 0, 'convertiveis' => 0, 'bytes' => 0, 'ausentes' => 0];
 $pode_otimizar = can('media.excluir');
 
 if ($pdo) {
@@ -176,6 +176,7 @@ if ($pdo) {
             }
             if (trim((string)$rm['alt_text']) === '') { $resumo_m['sem_alt']++; }
             if (in_array($rm['tipo_mime'], ['image/jpeg', 'image/png'], true)) { $resumo_m['convertiveis']++; }
+            if (!is_file(__DIR__ . '/../' . farol_midia_norm((string)$rm['caminho']))) { $resumo_m['ausentes']++; }
         }
 
         foreach ($bdFotos as $bf) {
@@ -184,11 +185,18 @@ if ($pdo) {
             if ($filtro_uso === 'nao' && $usos_n > 0) { continue; }
             if ($filtro_alt === 'faltando' && trim((string)$bf['alt_text']) !== '') { continue; }
             $arquivoFisico = __DIR__ . '/../' . $bf['caminho'];
-            $dim = is_file($arquivoFisico) ? @getimagesize($arquivoFisico) : false;
+            $existe = is_file($arquivoFisico);
+            $ehVideo = str_starts_with((string)$bf['tipo_mime'], 'video/');
+            $dim = ($existe && !$ehVideo) ? @getimagesize($arquivoFisico) : false;
+            $thumbUrl = (!$ehVideo && $existe) ? BASE_URL . '/admin/media-thumb.php?id=' . (int)$bf['id'] . '&w=480&v=' . (int)@filemtime($arquivoFisico) : '';
+            $previewUrl = (!$ehVideo && $existe) ? BASE_URL . '/admin/media-thumb.php?id=' . (int)$bf['id'] . '&w=900&v=' . (int)@filemtime($arquivoFisico) : '';
             $fotos[] = [
                 'id' => $bf['id'],
                 'nome' => $bf['nome_arquivo'],
                 'url' => $bf['caminho'],
+                'thumb' => $thumbUrl,
+                'preview' => $previewUrl,
+                'existe' => $existe,
                 'tipo' => strtoupper(str_replace('image/', '', $bf['tipo_mime'])),
                 'tamanho' => ui_bytes((int)$bf['tamanho_bytes']),
                 'alt' => $bf['alt_text'] ?? '',
@@ -199,7 +207,7 @@ if ($pdo) {
                 'autor' => $bf['autor_nome'] ?? 'Não informado',
                 'usos' => $usos_n,
                 'mime' => $bf['tipo_mime'],
-                'is_video' => str_starts_with((string)$bf['tipo_mime'], 'video/')
+                'is_video' => $ehVideo
             ];
         }
     } catch (Exception $e) {
@@ -213,7 +221,7 @@ $foto_selecionada = $fotos[0] ?? null;
 <?= ui_page_header('Biblioteca de mídia', 'Organize imagens, capas e arquivos editoriais, veja onde cada imagem é usada e mantenha o site leve.',
     '<button type="button" class="btn btn--primary" data-modal-open="modal-upload-midia">' . ui_icon('upload') . ' Enviar arquivos</button>') ?>
 
-<?= ui_alerts($mensagem, $erro) ?>
+<?= ui_alerts($mensagem, $erro, $resumo_m['ausentes'] > 0 ? ($resumo_m['ausentes'] . ' arquivo(s) da biblioteca estão registrados no banco, mas não existem mais na pasta uploads. Eles aparecem marcados como "arquivo ausente"; reenvie a imagem ou exclua o registro.') : '') ?>
 <?php if ($erro_carga !== ''): ?><?= ui_load_error($erro_carga) ?><?php endif; ?>
 
 <div class="card card--flush" style="margin-bottom:16px">
@@ -283,10 +291,11 @@ $foto_selecionada = $fotos[0] ?? null;
               <span class="media-item__video-play" aria-hidden="true">▶</span>
             </span>
           <?php else: ?>
-            <img src="<?= BASE_URL ?>/<?= e($f['url']) ?>" alt="<?= e($f['alt']) ?>" class="media-item__img" loading="lazy">
+            <img src="<?= $f['existe'] ? e($f['thumb']) : 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==' ?>" alt="<?= e($f['alt']) ?>" class="media-item__img<?= $f['existe'] ? '' : ' is-broken' ?>" width="480" height="360" loading="lazy" decoding="async" onerror="this.onerror=null;this.classList.add('is-broken');this.removeAttribute('alt');this.src='data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';">
           <?php endif; ?>
-          <div class="media-item__name truncate-1"><?= e($f['nome']) ?></div>
+          <div class="media-item__name truncate-1" title="<?= e($f['nome']) ?>"><?= e($f['nome']) ?></div>
           <div class="media-item__meta"><?= e($f['tipo']) ?> · <?= e($f['tamanho']) ?> · <?= (int)$f['usos'] > 0 ? 'em uso' : '<strong>sem uso</strong>' ?><?= trim((string)$f['alt']) === '' ? ' · sem alt' : '' ?></div>
+          <?php if (!$f['existe']): ?><span class="media-item__flag">arquivo ausente</span><?php endif; ?>
         </button>
       <?php endforeach; ?>
     </div>
@@ -294,10 +303,10 @@ $foto_selecionada = $fotos[0] ?? null;
     <aside class="card sticky-panel" id="painel-detalhes-foto" aria-label="Detalhes do arquivo">
       <div class="card__head"><div class="card__title">Detalhes do arquivo</div></div>
       <div class="card__body stack stack--sm">
-        <img src="<?= BASE_URL ?>/<?= e($foto_selecionada['url']) ?>" alt="" class="preview-img" id="detalhe-img" <?= $foto_selecionada['is_video'] ? 'hidden' : '' ?>>
+        <img src="<?= e($foto_selecionada['preview'] !== '' ? $foto_selecionada['preview'] : 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==') ?>" alt="" class="preview-img" id="detalhe-img" decoding="async" <?= $foto_selecionada['is_video'] ? 'hidden' : '' ?>>
         <video class="preview-img" id="detalhe-video" controls preload="metadata" <?= $foto_selecionada['is_video'] ? '' : 'hidden' ?>><source src="<?= BASE_URL ?>/<?= e($foto_selecionada['url']) ?>" type="<?= e($foto_selecionada['mime']) ?>"></video>
         <div>
-          <div class="strong truncate-1" id="detalhe-nome"><?= e($foto_selecionada['nome']) ?></div>
+          <div class="strong media-detail__name" id="detalhe-nome" title="<?= e($foto_selecionada['nome']) ?>"><?= e($foto_selecionada['nome']) ?></div>
           <div class="muted text-xs" id="detalhe-tipo-tam"><?= $foto_selecionada['is_video'] ? 'Vídeo' : 'Imagem' ?> <?= e($foto_selecionada['tipo']) ?> · <?= e($foto_selecionada['tamanho']) ?></div>
         </div>
 
@@ -423,9 +432,10 @@ $foto_selecionada = $fotos[0] ?? null;
         detalheVideo.innerHTML = '<source src="' + esc(base + f.url) + '" type="' + esc(f.mime) + '">';
         detalheVideo.load();
       } else {
-        detalheImg.src = base + f.url;
+        detalheImg.src = f.preview || ('data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==');
       }
       document.getElementById('detalhe-nome').textContent = f.nome;
+      document.getElementById('detalhe-nome').title = f.nome;
       document.getElementById('detalhe-tipo-tam').textContent = (f.is_video ? 'Vídeo ' : 'Imagem ') + f.tipo + ' · ' + f.tamanho;
       document.getElementById('detalhe-id').value = f.id;
       document.getElementById('detalhe-alt').value = f.alt || '';

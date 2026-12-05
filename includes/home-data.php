@@ -61,7 +61,7 @@ function load_home_data(?PDO $pdo, array $settings): array {
 
     // Todas as publicações recentes numa só consulta; a capa é montada em PHP a partir delas.
     $pool = home_query($pdo,
-        "SELECT n.id, n.titulo, n.subtitulo, n.slug, n.chapeu, n.imagem_capa, n.legenda_capa, n.credito_foto,
+        "SELECT n.id, n.titulo, n.subtitulo, n.slug, n.chapeu, n.imagem_capa, n.capa_foco, n.legenda_capa, n.credito_foto,
                 n.tempo_leitura, n.publicado_em, n.posicao_homepage, n.ordem_home, n.visualizacoes,
                 c.id AS categoria_id, c.nome AS categoria_nome, c.slug AS categoria_slug,
                 c.descricao AS categoria_descricao, c.ordem AS categoria_ordem, c.ativo AS categoria_ativa,

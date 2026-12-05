@@ -92,7 +92,7 @@ if ($pdo && !empty($slug)) {
             $autores = $stmtA->fetchAll();
 
             // Matérias Relacionadas
-            $stmtRel = $pdo->prepare("SELECT id, titulo, slug, imagem_capa, publicado_em 
+            $stmtRel = $pdo->prepare("SELECT id, titulo, slug, imagem_capa, capa_foco, publicado_em 
                                       FROM noticias 
                                       WHERE categoria_id = ? AND id != ? AND status = 'publicado' 
                                       ORDER BY publicado_em DESC LIMIT 4");
@@ -249,7 +249,7 @@ require_once __DIR__ . '/includes/header.php';
             <article class="art-related__card">
               <div class="art-related__thumb">
                 <?php if (!empty($rel['imagem_capa'])): ?>
-                  <img src="<?= BASE_URL ?>/<?= e($rel['imagem_capa']) ?>" alt="<?= e($rel['titulo']) ?>" loading="lazy" decoding="async">
+                  <img src="<?= BASE_URL ?>/<?= e($rel['imagem_capa']) ?>" alt="<?= e($rel['titulo']) ?>" loading="lazy" decoding="async"<?= capa_foco_style($rel['capa_foco'] ?? null) ?>>
                 <?php else: ?>
                   <div style="width:100%;height:100%;display:grid;place-items:center;font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;padding:4px;text-align:center"><?= e($noticia['categoria_nome']) ?></div>
                 <?php endif; ?>

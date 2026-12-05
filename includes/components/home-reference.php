@@ -39,7 +39,7 @@ $tag = static function (array $item) use ($cat_url): void {
 $image = static function (array $item, string $ratio = 'r32', string $alt = '', bool $priority = false): void {
     echo '<div class="m m--' . e($ratio) . '">';
     if (!empty($item['imagem_capa'])) {
-        echo '<img class="m__img" src="' . BASE_URL . '/' . e((string)$item['imagem_capa']) . '" alt="' . e($alt) . '"'
+        echo '<img class="m__img" src="' . BASE_URL . '/' . e((string)$item['imagem_capa']) . '" alt="' . e($alt) . '"' . capa_foco_style($item['capa_foco'] ?? null)
             . ($priority ? ' fetchpriority="high"' : ' loading="lazy" decoding="async"') . '>';
     } else {
         echo '<span class="m__none">' . e(category_label($item['categoria_nome'] ?? 'O Farol')) . '</span>';

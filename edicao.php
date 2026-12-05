@@ -18,7 +18,7 @@ if ($pdo && $edicao_id > 0) {
 
         if ($edicao) {
             $stmtN = $pdo->prepare("
-                SELECT n.id, n.titulo, n.subtitulo, n.slug, n.chapeu, n.imagem_capa, n.tempo_leitura, n.publicado_em,
+                SELECT n.id, n.titulo, n.subtitulo, n.slug, n.chapeu, n.imagem_capa, n.capa_foco, n.tempo_leitura, n.publicado_em,
                        c.nome AS categoria_nome, c.slug AS categoria_slug
                 FROM noticias n
                 LEFT JOIN categorias c ON c.id = n.categoria_id
@@ -82,7 +82,7 @@ require_once __DIR__ . '/includes/header.php';
         <article style="border:1px solid var(--line,#e2e8f0);border-radius:12px;overflow:hidden;background:var(--surface,#fff);display:flex;flex-direction:column;">
           <?php if (!empty($n['imagem_capa'])): ?>
             <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode((string)$n['slug']) ?>" style="display:block;aspect-ratio:16/10;background:#0f172a;overflow:hidden;">
-              <img src="<?= e(media_url((string)$n['imagem_capa'])) ?>" alt="<?= e((string)$n['titulo']) ?>" style="width:100%;height:100%;object-fit:cover;display:block;">
+              <img src="<?= e(media_url((string)$n['imagem_capa'])) ?>" alt="<?= e((string)$n['titulo']) ?>" style="width:100%;height:100%;object-fit:cover;display:block;<?= e(preg_match('/^\d{1,3}%\s+\d{1,3}%$/', (string)($n['capa_foco'] ?? '')) ? 'object-position:' . $n['capa_foco'] . ';' : '') ?>">
             </a>
           <?php endif; ?>
           <div style="padding:16px;flex:1;display:flex;flex-direction:column;">

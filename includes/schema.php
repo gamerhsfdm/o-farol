@@ -9,7 +9,7 @@
  */
 declare(strict_types=1);
 
-const FAROL_SCHEMA_VERSAO = 7;
+const FAROL_SCHEMA_VERSAO = 8;
 
 function farol_coluna_existe(PDO $pdo, string $tabela, string $coluna): bool
 {
@@ -194,6 +194,9 @@ function farol_garantir_schema(): void
             KEY `idx_ai_usage_criado` (`criado_em`),
             CONSTRAINT `fk_ai_usage_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios`(`id`) ON DELETE SET NULL
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+        // --- v8: Biblioteca de mídia — busca por caminho (mapa de uso, detalhes e conversão para WebP) ---
+        farol_add_indice($pdo, 'media_library', 'idx_media_caminho', '`caminho`(191)');
 
         farol_config_salvar($pdo, 'schema_versao', (string)FAROL_SCHEMA_VERSAO);
     } catch (Throwable $e) {

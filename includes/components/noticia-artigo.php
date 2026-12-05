@@ -79,7 +79,7 @@ $data_formatada = format_date_ptbr($data_pub, 'j \d\e F \d\e Y \à\s H:i') ?? da
         <img src="<?= (str_starts_with($foto_exibida, 'http://') || str_starts_with($foto_exibida, 'https://')) ? e($foto_exibida) : BASE_URL . '/' . e(ltrim($foto_exibida, '/')) ?>" 
              alt="<?= e($noticia['titulo'] ?? '') ?>" 
              data-caption="<?= e($noticia['legenda_capa'] ?? '') ?>"
-             class="zoomable-image">
+             class="zoomable-image"<?= capa_foco_style($noticia['capa_foco'] ?? null) ?>>
       </div>
       <?php if (!empty($noticia['legenda_capa']) || !empty($noticia['credito_foto'])): ?>
         <figcaption>
