@@ -283,7 +283,7 @@ $tab = static fn(string $chave, string $rotulo, int $n = -1) => '<a href="?filtr
       <?php endforeach; ?>
     </div>
 
-    <div class="card sticky-panel pauta-detail" id="painel-detalhe">
+    <div class="card pauta-detail" id="painel-detalhe" style="position:static;max-height:none;overflow:visible">
       <div class="card__body stack">
         <div>
           <span id="d-badges"></span>

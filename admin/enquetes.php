@@ -87,7 +87,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['criar_enquete'])) {
 
 // 2. Alternar status Ativa / Encerrada ou Destaque
 $ap = farol_acao_post();
-if ($ap && in_array($ap['acao'], ['toggle_status', 'destacar', 'excluir'], true) && $pdo) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['reabrir_enquete']) && $pdo) {
+    if (!verify_csrf($_POST['csrf_token'] ?? '')) {
+        $erro = "Token de segurança inválido.";
+    } else {
+        $idReabrir = (int)($_POST['reabrir_id'] ?? 0);
+        $novaPergunta = trim((string)($_POST['reabrir_pergunta'] ?? ''));
+        $novaCat = trim((string)($_POST['reabrir_categoria'] ?? 'Geral'));
+        $novoPrazo = trim((string)($_POST['reabrir_data_fim'] ?? ''));
+        $novoDestaque = isset($_POST['reabrir_destaque']) ? 1 : 0;
+        if ($idReabrir > 0 && $novaPergunta !== '') {
+            try {
+                if ($novoDestaque) {
+                    $pdo->exec("UPDATE enquetes SET destaque_sidebar = 0");
+                }
+                $stR = $pdo->prepare("UPDATE enquetes SET pergunta = ?, categoria_tag = ?, data_fim = ?, destaque_sidebar = ?, ativo = 1 WHERE id = ?");
+                $stR->execute([$novaPergunta, $novaCat !== '' ? $novaCat : 'Geral', $novoPrazo !== '' ? $novoPrazo : null, $novoDestaque, $idReabrir]);
+                log_audit('reabrir_enquete', 'enquetes', $idReabrir, "Enquete #{$idReabrir} reaberta e atualizada");
+                header('Location: ' . BASE_URL . '/admin/enquetes.php?msg=' . urlencode('Enquete reaberta e atualizada com sucesso!'));
+                exit;
+            } catch (Exception $e) {
+                $erro = farol_erro_seguro($e, "Erro ao reabrir enquete.");
+            }
+        } else {
+            $erro = "Informe a pergunta da enquete.";
+        }
+    }
+}
+
+if ($ap && in_array($ap['acao'], ['toggle_status', 'destacar', 'duplicar', 'zerar_votos', 'excluir'], true) && $pdo) {
     if (!$ap['csrf_ok']) {
         $erro = "Token de segurança inválido.";
     } else {
@@ -96,7 +124,7 @@ if ($ap && in_array($ap['acao'], ['toggle_status', 'destacar', 'excluir'], true)
 
         try {
             if ($acao === 'toggle_status') {
-                $stmtT = $pdo->prepare("UPDATE enquetes SET ativo = 1 - ativo WHERE id = ?");
+                $stmtT = $pdo->prepare("UPDATE enquetes SET ativo = 1 - ativo, data_fim = CASE WHEN ativo = 0 AND data_fim IS NOT NULL AND data_fim < CURDATE() THEN NULL ELSE data_fim END WHERE id = ?");
                 $stmtT->execute([$idAcao]);
                 header('Location: ' . BASE_URL . '/admin/enquetes.php?msg=' . urlencode('Status da enquete atualizado com sucesso!'));
                 exit;
@@ -105,6 +133,36 @@ if ($ap && in_array($ap['acao'], ['toggle_status', 'destacar', 'excluir'], true)
                 $stmtD = $pdo->prepare("UPDATE enquetes SET destaque_sidebar = 1, ativo = 1 WHERE id = ?");
                 $stmtD->execute([$idAcao]);
                 header('Location: ' . BASE_URL . '/admin/enquetes.php?msg=' . urlencode('Enquete definida como destaque principal na capa!'));
+                exit;
+            } elseif ($acao === 'duplicar') {
+                $stOrig = $pdo->prepare("SELECT * FROM enquetes WHERE id = ? LIMIT 1");
+                $stOrig->execute([$idAcao]);
+                $orig = $stOrig->fetch();
+                if ($orig) {
+                    $stDup = $pdo->prepare("INSERT INTO enquetes (pergunta, descricao, permitir_multipla, max_escolhas, exibir_resultados_apos, categoria_tag, destaque_sidebar, ativo, data_inicio, data_fim, criado_em) VALUES (?, ?, ?, ?, ?, ?, 0, 1, NOW(), NULL, NOW())");
+                    $stDup->execute([
+                        $orig['pergunta'] . ' (Cópia)',
+                        $orig['descricao'] ?? '',
+                        (int)($orig['permitir_multipla'] ?? 0),
+                        (int)($orig['max_escolhas'] ?? 1),
+                        $orig['exibir_resultados_apos'] ?? 'apos_votar',
+                        $orig['categoria_tag'] ?? 'Geral',
+                    ]);
+                    $novoId = (int)$pdo->lastInsertId();
+                    $stOps = $pdo->prepare("SELECT opcao, cor_destaque, ordem FROM enquete_opcoes WHERE enquete_id = ? ORDER BY ordem ASC");
+                    $stOps->execute([$idAcao]);
+                    $stInsOp = $pdo->prepare("INSERT INTO enquete_opcoes (enquete_id, opcao, votos_count, cor_destaque, ordem) VALUES (?, ?, 0, ?, ?)");
+                    foreach ($stOps->fetchAll() as $op) {
+                        $stInsOp->execute([$novoId, $op['opcao'], $op['cor_destaque'], (int)$op['ordem']]);
+                    }
+                    log_audit('duplicar_enquete', 'enquetes', $novoId, "Enquete #{$idAcao} duplicada");
+                }
+                header('Location: ' . BASE_URL . '/admin/enquetes.php?msg=' . urlencode('Enquete duplicada com sucesso!'));
+                exit;
+            } elseif ($acao === 'zerar_votos') {
+                $pdo->prepare("UPDATE enquete_opcoes SET votos_count = 0 WHERE enquete_id = ?")->execute([$idAcao]);
+                log_audit('zerar_votos_enquete', 'enquetes', $idAcao, "Votos da enquete #{$idAcao} zerados");
+                header('Location: ' . BASE_URL . '/admin/enquetes.php?msg=' . urlencode('Votos da enquete zerados com sucesso!'));
                 exit;
             } elseif ($acao === 'excluir') {
                 $stmtE = $pdo->prepare("DELETE FROM enquetes WHERE id = ?");
@@ -254,12 +312,26 @@ if ($enquete_destaque && $pdo) {
                     <?php endif; ?>
 
                     <?php if (!$eq['destaque_sidebar']): ?>
-                      <?= ui_acao_post('destacar', (int)$eq['id'], ui_icon('star', 'ic--sm'), 'icon-btn icon-btn--sm', ['title' => 'Definir como enquete da capa', 'aria-label' => 'Destacar']) ?>
+                      <?= ui_acao_post('destacar', (int)$eq['id'], ui_icon('star', 'ic--sm') . ' Destacar', 'btn btn--sm', ['title' => 'Definir como enquete da capa']) ?>
                     <?php endif; ?>
 
-                    <?= ui_acao_post('toggle_status', (int)$eq['id'], ui_icon($eq['status'] === 'Ativa' ? 'close' : 'check', 'ic--sm'), 'icon-btn icon-btn--sm', [
-                        'title' => $eq['status'] === 'Ativa' ? 'Encerrar enquete' : 'Reativar enquete',
-                        'aria-label' => $eq['status'] === 'Ativa' ? 'Encerrar enquete' : 'Reativar enquete',
+                    <?php if ($eq['status'] === 'Ativa'): ?>
+                      <?= ui_acao_post('toggle_status', (int)$eq['id'], ui_icon('close', 'ic--sm') . ' Finalizar', 'btn btn--sm', [
+                          'title' => 'Finalizar enquete',
+                      ]) ?>
+                    <?php else: ?>
+                      <button type="button" class="btn btn--sm" title="Reabrir e editar prazo"
+                              onclick="abrirModalReabrirEnquete(<?= (int)$eq['id'] ?>, <?= htmlspecialchars(json_encode((string)$eq['pergunta']), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode((string)($eq['categoria_tag'] ?? 'Geral')), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode((string)($eq['data_fim'] ?? '')), ENT_QUOTES, 'UTF-8') ?>, <?= !empty($eq['destaque_sidebar']) ? '1' : '0' ?>)">
+                        <?= ui_icon('check', 'ic--sm') ?> Reabrir
+                      </button>
+                    <?php endif; ?>
+
+                    <?= ui_acao_post('duplicar', (int)$eq['id'], ui_icon('copy', 'ic--sm') . ' Duplicar', 'btn btn--sm', ['title' => 'Criar cópia desta enquete']) ?>
+
+                    <?= ui_acao_post('zerar_votos', (int)$eq['id'], ui_icon('restore', 'ic--sm') . ' Zerar', 'btn btn--sm', [
+                        'title' => 'Zerar contagem de votos',
+                        'data-confirm' => 'Todos os votos desta enquete serão zerados.',
+                        'data-confirm-title' => 'Zerar votos?', 'data-confirm-ok' => 'Zerar',
                     ]) ?>
 
                     <?= ui_acao_post('excluir', (int)$eq['id'], ui_icon('trash', 'ic--sm'), 'icon-btn icon-btn--sm icon-btn--danger', [
@@ -808,4 +880,49 @@ function removerOpcaoEnquete(btn) {
 </script>
 
 <?= ui_form_acao_post() ?>
+<div class="modal" id="modal-reabrir-enquete" role="dialog" aria-modal="true" aria-labelledby="modal-reabrir-tit">
+  <div class="modal__panel" style="max-width:480px">
+    <div class="modal__head">
+      <h3 class="modal__title" id="modal-reabrir-tit">Reabrir e corrigir enquete</h3>
+      <button type="button" class="btn btn--sm" data-modal-close>×</button>
+    </div>
+    <form method="POST" action="">
+      <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+      <input type="hidden" name="reabrir_id" id="reabrir-id" value="">
+      <div class="modal__body" style="display:grid;gap:12px">
+        <div class="field">
+          <label class="label" for="reabrir-pergunta">Pergunta da enquete</label>
+          <input type="text" class="input" name="reabrir_pergunta" id="reabrir-pergunta" required>
+        </div>
+        <div class="field">
+          <label class="label" for="reabrir-categoria">Categoria / Tag</label>
+          <input type="text" class="input" name="reabrir_categoria" id="reabrir-categoria" placeholder="Geral">
+        </div>
+        <div class="field">
+          <label class="label" for="reabrir-data-fim">Novo prazo de encerramento (deixe vazio para sem prazo)</label>
+          <input type="date" class="input" name="reabrir_data_fim" id="reabrir-data-fim">
+        </div>
+        <label class="row" style="gap:8px;cursor:pointer">
+          <input type="checkbox" name="reabrir_destaque" id="reabrir-destaque" value="1">
+          <span class="text-sm">Exibir como enquete em destaque na capa</span>
+        </label>
+      </div>
+      <div class="modal__foot">
+        <button type="button" class="btn" data-modal-close>Cancelar</button>
+        <button type="submit" name="reabrir_enquete" value="1" class="btn btn--primary">Salvar e reabrir</button>
+      </div>
+    </form>
+  </div>
+</div>
+<script>
+function abrirModalReabrirEnquete(id, pergunta, cat, dataFim, destaque) {
+  document.getElementById('reabrir-id').value = id;
+  document.getElementById('reabrir-pergunta').value = pergunta || '';
+  document.getElementById('reabrir-categoria').value = cat || 'Geral';
+  document.getElementById('reabrir-data-fim').value = dataFim ? String(dataFim).slice(0, 10) : '';
+  document.getElementById('reabrir-destaque').checked = Number(destaque) === 1;
+  if (window.farolModal) window.farolModal.open('modal-reabrir-enquete');
+  else document.getElementById('modal-reabrir-enquete').classList.add('is-open');
+}
+</script>
 <?php require_once __DIR__ . '/footer.php'; ?>

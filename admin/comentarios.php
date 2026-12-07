@@ -23,7 +23,7 @@ if ($ap && $pdo && !$ap['csrf_ok']) {
     $acao = $ap['acao'];
 
     try {
-        $stNome = $pdo->prepare("SELECT autor_nome FROM comentarios WHERE id = ? LIMIT 1");
+        $stNome = $pdo->prepare("SELECT nome_autor FROM comentarios WHERE id = ? LIMIT 1");
         $stNome->execute([$cId]);
         $autorNome = trim((string)($stNome->fetchColumn() ?: ''));
         $deAutor = $autorNome !== '' ? " de {$autorNome}" : '';
@@ -88,49 +88,46 @@ foreach ($comentarios_lista as $cm) {
     <?= ui_alerts('', '', $pendentes . ($pendentes === 1 ? ' comentário aguarda moderação.' : ' comentários aguardam moderação.')) ?>
   <?php endif; ?>
   <div class="card card--flush comments-moderation">
-    <div class="tbl-wrap comments-moderation__table-wrap">
-      <table class="tbl comments-moderation__table" style="min-width:860px">
-        <thead>
-          <tr><th>Autor</th><th>Reportagem</th><th>Comentário</th><th>Status</th><th>Data</th><th class="t-right">Ações</th></tr>
-        </thead>
-        <tbody>
-          <?php foreach ($comentarios_lista as $com): ?>
-            <tr>
-              <td class="t-nowrap">
-                <div class="cell">
-                  <span class="avatar avatar--sm avatar--soft"><?= e(ui_initials($com['nome_autor'])) ?></span>
-                  <div><div class="cell__title"><?= e($com['nome_autor']) ?></div><div class="cell__meta"><?= e($com['turma_autor'] ?? 'Estudante') ?></div></div>
-                </div>
-              </td>
-              <td style="max-width:240px">
-                <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode((string)$com['noticia_slug']) ?>" target="_blank" rel="noopener" class="cell__title clamp-2"><?= e($com['noticia_titulo']) ?></a>
-              </td>
-              <td style="max-width:360px"><p class="clamp-2"><?= e($com['conteudo']) ?></p></td>
-              <td class="t-nowrap">
-                <?php if ($com['status'] === 'aprovado'): ?><?= ui_badge('Aprovado', 'ok') ?>
-                <?php elseif ($com['status'] === 'rejeitado'): ?><?= ui_badge('Rejeitado', 'bad') ?>
-                <?php else: ?><?= ui_badge('Pendente', 'warn') ?><?php endif; ?>
-              </td>
-              <td class="t-nowrap muted"><?= e(ui_date($com['criado_em'] ?? null)) ?></td>
-              <td class="t-right t-nowrap">
-                <span class="row-actions">
-                  <?php if ($com['status'] !== 'aprovado'): ?>
-                    <?= ui_acao_post('aprovar', (int)$com['id'], ui_icon('check', 'ic--sm') . ' Aprovar', 'btn btn--sm') ?>
-                  <?php endif; ?>
-                  <?php if ($com['status'] !== 'rejeitado'): ?>
-                    <?= ui_acao_post('rejeitar', (int)$com['id'], 'Ocultar', 'btn btn--sm btn--ghost') ?>
-                  <?php endif; ?>
-                  <?= ui_acao_post('excluir', (int)$com['id'], ui_icon('trash'), 'icon-btn icon-btn--sm icon-btn--danger', [
-                      'title' => 'Excluir', 'aria-label' => 'Excluir comentário',
-                      'data-confirm' => 'Este comentário será excluído permanentemente.',
-                      'data-confirm-title' => 'Excluir comentário?', 'data-confirm-ok' => 'Excluir',
-                  ]) ?>
-                </span>
-              </td>
-            </tr>
-          <?php endforeach; ?>
-        </tbody>
-      </table>
+    <div style="display:grid;divide-y:1px solid var(--line)">
+      <?php foreach ($comentarios_lista as $com): ?>
+        <article style="padding:18px 20px;border-bottom:1px solid var(--line);display:grid;gap:12px">
+          <div class="row row--between" style="gap:12px;flex-wrap:wrap">
+            <div class="cell">
+              <span class="avatar avatar--sm avatar--soft"><?= e(ui_initials($com['nome_autor'])) ?></span>
+              <div>
+                <div class="cell__title"><?= e($com['nome_autor']) ?></div>
+                <div class="cell__meta"><?= e($com['turma_autor'] ?? 'Estudante') ?> · <?= e(ui_date($com['criado_em'] ?? null)) ?></div>
+              </div>
+            </div>
+            <div>
+              <?php if ($com['status'] === 'aprovado'): ?><?= ui_badge('Aprovado', 'ok') ?>
+              <?php elseif ($com['status'] === 'rejeitado'): ?><?= ui_badge('Rejeitado', 'bad') ?>
+              <?php else: ?><?= ui_badge('Pendente', 'warn') ?><?php endif; ?>
+            </div>
+          </div>
+
+          <p style="margin:0;color:var(--ink);line-height:1.6;white-space:pre-line;background:var(--surface-2);padding:12px 14px;border-radius:8px;border:1px solid var(--line)"><?= e($com['conteudo']) ?></p>
+
+          <div class="row row--between" style="gap:12px;flex-wrap:wrap">
+            <div class="text-sm muted" style="min-width:0">
+              Em: <a href="<?= BASE_URL ?>/noticia.php?slug=<?= urlencode((string)$com['noticia_slug']) ?>" target="_blank" rel="noopener" class="link" style="font-weight:600"><?= e($com['noticia_titulo']) ?></a>
+            </div>
+            <span class="row-actions">
+              <?php if ($com['status'] !== 'aprovado'): ?>
+                <?= ui_acao_post('aprovar', (int)$com['id'], ui_icon('check', 'ic--sm') . ' Aprovar', 'btn btn--sm btn--primary') ?>
+              <?php endif; ?>
+              <?php if ($com['status'] !== 'rejeitado'): ?>
+                <?= ui_acao_post('rejeitar', (int)$com['id'], 'Ocultar', 'btn btn--sm') ?>
+              <?php endif; ?>
+              <?= ui_acao_post('excluir', (int)$com['id'], ui_icon('trash', 'ic--sm') . ' Excluir', 'btn btn--sm btn--danger', [
+                  'title' => 'Excluir', 'aria-label' => 'Excluir comentário',
+                  'data-confirm' => 'Este comentário será excluído permanentemente.',
+                  'data-confirm-title' => 'Excluir comentário?', 'data-confirm-ok' => 'Excluir',
+              ]) ?>
+            </span>
+          </div>
+        </article>
+      <?php endforeach; ?>
     </div>
     <div class="card__foot comments-moderation__foot"><span><?= count($comentarios_lista) ?> comentário<?= count($comentarios_lista) === 1 ? '' : 's' ?></span><span><?= $pendentes ?> pendente<?= $pendentes === 1 ? '' : 's' ?></span></div>
   </div>

@@ -261,7 +261,7 @@ function farol_crud(array $cfg): void
             echo '<td class="t-right t-nowrap">';
             $pode_linha = $pode_editar && (!isset($cfg['pode_editar_linha']) || $cfg['pode_editar_linha']($linha));
             if ($pode_linha) {
-                echo '<button type="button" class="btn btn--sm btn--ghost" data-crud-edit="' . e((string)json_encode($dados, JSON_UNESCAPED_UNICODE)) . '">' . ui_icon('pen', 'ic--sm') . ' Editar</button> ';
+                echo '<button type="button" class="btn btn--sm" data-crud-edit="' . e((string)json_encode($dados, JSON_UNESCAPED_UNICODE)) . '">' . ui_icon('pen', 'ic--sm') . ' Editar</button> ';
                 if ($ativo_col) {
                     echo '<form method="POST" style="display:inline"><input type="hidden" name="csrf_token" value="' . e(csrf_token()) . '"><input type="hidden" name="acao" value="toggle"><input type="hidden" name="id" value="' . (int)$linha['id'] . '">'
                         . '<button type="submit" class="btn btn--sm btn--ghost">' . (!empty($linha[$ativo_col]) ? 'Ocultar' : 'Exibir') . '</button></form> ';

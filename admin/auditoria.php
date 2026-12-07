@@ -53,13 +53,13 @@ if ($pdo && ($_GET['export'] ?? '') === 'csv') {
         header('Content-Disposition: attachment; filename="auditoria-o-farol-' . date('Ymd-His') . '.csv"');
         $out = fopen('php://output', 'w');
         fwrite($out, "\xEF\xBB\xBF");
-        fputcsv($out, ['Data/hora', 'Usuário', 'E-mail', 'Ação', 'Descrição da ação', 'Tabela', 'Registro', 'Detalhes', 'IP'], ';');
+        fputcsv($out, ['Data/hora', 'Usuário', 'E-mail', 'Ação', 'Descrição da ação', 'Tabela', 'Registro', 'Detalhes'], ';');
         // Evita injeção de fórmulas ao abrir no Excel/Sheets
         $seguro = static fn($v) => ($v !== null && $v !== '' && strpbrk((string)$v[0], '=+-@') !== false) ? "'" . $v : (string)$v;
         while ($l = $st->fetch()) {
             fputcsv($out, [
                 $l['criado_em'], $seguro($l['usuario'] ?? 'Sistema / visitante'), $seguro($l['email'] ?? ''), $l['acao'], farol_rotulo_acao((string)$l['acao']),
-                $l['tabela_afetada'], $l['registro_id'], $seguro($l['detalhes'] ?? ''), $l['ip'],
+                $l['tabela_afetada'], $l['registro_id'], $seguro($l['detalhes'] ?? ''),
             ], ';');
         }
         fclose($out);
@@ -132,7 +132,6 @@ $filtrando = !empty($qs_base);
           <?php foreach ($usuarios_lista as $u): ?><option value="<?= (int)$u['id'] ?>" <?= $f_user === (int)$u['id'] ? 'selected' : '' ?>><?= e($u['nome']) ?></option><?php endforeach; ?>
         </select>
       </div>
-      <div class="field"><label class="label" for="a-ip">IP</label><input type="text" id="a-ip" name="ip" value="<?= e($f_ip) ?>" class="input mono" placeholder="127.0.0.1"></div>
       <div class="field"><label class="label" for="a-de">De</label><input type="date" id="a-de" name="de" value="<?= e($f_de) ?>" class="input"></div>
       <div class="field"><label class="label" for="a-ate">Até</label><input type="date" id="a-ate" name="ate" value="<?= e($f_ate) ?>" class="input"></div>
     </div>
@@ -151,7 +150,7 @@ $filtrando = !empty($qs_base);
   <?php else: ?>
     <div class="tbl-wrap">
       <table class="tbl" style="min-width:860px">
-        <thead><tr><th>Quando</th><th>Quem</th><th>Ação</th><th>Detalhes</th><th>IP</th></tr></thead>
+        <thead><tr><th>Quando</th><th>Quem</th><th>Ação</th><th>Detalhes</th></tr></thead>
         <tbody>
           <?php foreach ($linhas as $l): ?>
             <tr>
@@ -163,7 +162,6 @@ $filtrando = !empty($qs_base);
               </td>
               <td><?= ui_badge(farol_rotulo_acao((string)$l['acao']), farol_tom_acao((string)$l['acao'])) ?></td>
               <td style="max-width:420px"><?= e((string)($l['detalhes'] ?? '')) ?><?php if (!empty($l['tabela_afetada'])): ?><div class="cell__meta"><?= e($l['tabela_afetada']) ?><?= $l['registro_id'] ? ' #' . (int)$l['registro_id'] : '' ?></div><?php endif; ?></td>
-              <td class="mono t-nowrap"><a href="<?= e($link(['ip' => (string)$l['ip'], 'pagina' => null])) ?>"><?= e((string)$l['ip']) ?></a></td>
             </tr>
           <?php endforeach; ?>
         </tbody>
