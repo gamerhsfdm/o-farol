@@ -4505,3 +4505,445 @@ body.admin .global-search__head input:focus-visible {
     transition: none !important;
   }
 }
+
+/* =====================================================================
+   Responsivo — Homepage (estrutura/pré-visualização) e Categorias
+   Breakpoints: >1200 desktop · 992–1200 notebook · 768–991 tablet
+                480–767 smartphone · <480 smartphone pequeno
+   ===================================================================== */
+
+/* ---------- Homepage: estrutura + pré-visualização ---------- */
+.split.home-split {
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 24px;
+}
+.home-structure,
+.home-preview {
+  min-width: 0;
+}
+.home-modules {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin-bottom: -1px; /* o card__foot já desenha a linha divisória */
+}
+.home-modules .module-row,
+.block-order .module-row {
+  min-width: 0;
+}
+.home-modules .module-row > .grow,
+.block-order .module-row > .grow {
+  min-width: 0;
+  flex: 1 1 auto;
+  font-size: inherit;
+  color: inherit;
+}
+.home-modules .module-row .strong,
+.block-order .module-row .strong {
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.home-modules .module-row .cell__meta,
+.block-order .module-row .cell__meta {
+  margin-top: 2px;
+  line-height: 1.4;
+  white-space: normal; /* descrições completas, sem reticências */
+  overflow-wrap: anywhere;
+}
+.home-modules .module-row .badge {
+  vertical-align: 1px;
+  margin-left: 4px;
+}
+.home-modules .switch {
+  flex: none;
+  margin-left: auto;
+}
+.block-order {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.module-row--sortable {
+  cursor: grab;
+  background: var(--surface);
+}
+.module-row__move {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  margin-left: auto;
+}
+.home-preview .device {
+  max-width: 1040px;
+  margin-inline: auto;
+}
+.home-preview .device__view {
+  max-width: 100%;
+}
+
+/* Notebook: preserva as duas colunas, com a pré-visualização um pouco mais enxuta */
+@media (max-width: 1200px) {
+  .split.home-split {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    gap: 20px;
+  }
+  .home-modules .module-row,
+  .block-order .module-row {
+    padding-inline: 16px;
+  }
+}
+
+/* Tablet: coluna única; módulos em duas colunas aproveitam a largura */
+@media (max-width: 991px) {
+  .split.home-split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .home-modules {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .home-modules .module-row:nth-child(odd) {
+    border-right: 1px solid var(--line);
+  }
+  .home-modules .module-row:last-child {
+    border-bottom: 1px solid var(--line);
+  }
+  .home-preview.sticky-panel {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+}
+
+/* Smartphone: uma coluna, módulos em largura total */
+@media (max-width: 767px) {
+  .home-modules {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .home-modules .module-row:nth-child(odd) {
+    border-right: 0;
+  }
+  .home-modules .module-row,
+  .block-order .module-row {
+    gap: 12px;
+    padding: 12px 16px;
+  }
+  .home-split .card__head,
+  .home-structure + .home-preview .card__head {
+    padding-inline: 16px;
+  }
+  .home-preview .card__body {
+    padding: 12px;
+  }
+  .home-split .card__foot {
+    padding-inline: 16px;
+  }
+}
+
+/* Smartphones pequenos */
+@media (max-width: 479px) {
+  /* o arraste não funciona em touch: libera espaço para o texto, as setas continuam */
+  .module-row--sortable .module-row__icon {
+    display: none;
+  }
+  .home-modules .module-row__icon {
+    width: 30px;
+    height: 30px;
+  }
+  .home-modules .module-row,
+  .block-order .module-row {
+    gap: 10px;
+    padding-inline: 14px;
+  }
+}
+
+/* Alvos de toque confortáveis (≥ 40–44px) em telas touch */
+@media (pointer: coarse) {
+  .module-row__move .icon-btn--sm {
+    width: 42px;
+    height: 42px;
+    border-color: var(--line);
+    font-size: 16px;
+    touch-action: manipulation;
+  }
+  .home-modules .switch {
+    padding: 10px 6px;
+    margin: -10px -6px -10px auto;
+  }
+  .module-row--sortable {
+    cursor: default;
+  }
+}
+
+/* ---------- Categorias ---------- */
+.categories-workspace {
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 20px;
+}
+.categories-workspace > * {
+  min-width: 0;
+}
+
+/* Linha da categoria: [identidade | status] + [contagem | barra] — nada é cortado */
+.categories-workspace .cat-index__row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "id  status"
+    "vol vol";
+  row-gap: 10px;
+  column-gap: 12px;
+  align-items: start;
+  min-height: 0;
+  padding: 14px 16px;
+}
+.categories-workspace .cat-index__id {
+  grid-area: id;
+  align-items: flex-start;
+}
+.categories-workspace .cat-index__status {
+  grid-area: status;
+  align-self: start;
+  padding-top: 1px;
+}
+.categories-workspace .cat-index__vol {
+  grid-area: vol;
+  display: grid; /* volta a aparecer no mobile */
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding-left: 22px; /* alinha com o nome (largura do marcador + espaço) */
+}
+.categories-workspace .cat-index__vol-txt {
+  white-space: nowrap;
+  min-width: 5.5em;
+}
+.categories-workspace .cat-index__name,
+.categories-workspace .cat-index__desc {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+.categories-workspace .cat-index__desc {
+  line-height: 1.4;
+}
+
+/* Cabeçalho do detalhe: informações em cima, ações logo abaixo */
+.categories-workspace__detail .cat-detail__head {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 16px;
+}
+.cat-detail__info {
+  min-width: 0;
+}
+.cat-detail__meta {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.cat-detail__slug {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.categories-workspace__detail h2 {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.categories-workspace__detail .cat-detail__info > p {
+  line-height: 1.5;
+}
+.categories-workspace .cat-detail__head .cat-detail__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.categories-workspace .cat-detail__head .cat-detail__actions form {
+  display: contents; /* o botão "Ocultar" participa do mesmo grid/flex das demais ações */
+}
+
+/* Lista de notícias da categoria */
+.categories-workspace__news-list .list__item {
+  align-items: flex-start;
+  gap: 14px;
+}
+.categories-workspace__news-list .grow {
+  min-width: 0;
+  font-size: inherit;
+  color: inherit;
+}
+.categories-workspace__news-list .cell__title {
+  overflow-wrap: anywhere;
+}
+.categories-workspace__news-list .cell__title.clamp-2 {
+  display: block; /* título completo, sem reticências */
+  -webkit-line-clamp: unset;
+  overflow: visible;
+  line-height: 1.35;
+}
+.categories-workspace__news-list .cell__meta {
+  margin-top: 3px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.categories-workspace__news-list .row-actions {
+  display: inline-flex; /* anula o "display:none" antigo: editar/visualizar seguem acessíveis */
+  align-self: center;
+}
+.categories-workspace__detail .card__foot {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+/* Notebook */
+@media (max-width: 1200px) {
+  .categories-workspace {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    gap: 16px;
+  }
+}
+
+/* Tablet e abaixo: coluna única (a lista vem primeiro, o detalhe logo abaixo) */
+@media (max-width: 900px) {
+  .categories-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .categories-workspace__detail.sticky-panel {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    scroll-margin-top: calc(var(--topbar-h) + 12px);
+  }
+}
+
+/* Tablet: lista em duas colunas para não virar uma tira longa */
+@media (min-width: 641px) and (max-width: 900px) {
+  .categories-workspace__index {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: 0;
+  }
+  .categories-workspace__index .cat-index__row {
+    border-bottom: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+  }
+  .categories-workspace__index .cat-index__row:nth-child(even) {
+    border-right: 0;
+  }
+  .categories-workspace__index .cat-index__row:last-child,
+  .categories-workspace__index .cat-index__row:nth-last-child(2):nth-child(odd) {
+    border-bottom: 0;
+  }
+}
+
+/* Smartphone */
+@media (max-width: 640px) {
+  .categories-workspace .cat-index__row {
+    padding: 14px 14px 14px 13px;
+    min-height: 64px;
+  }
+  .categories-workspace__detail .cat-detail__head {
+    padding: 16px;
+  }
+  .categories-workspace .cat-detail__head .cat-detail__actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px;
+    gap: 8px;
+  }
+  .categories-workspace .cat-detail__head .cat-detail__actions .btn {
+    height: 42px;
+    width: 100%;
+  }
+  .categories-workspace .cat-detail__head .cat-detail__actions .icon-btn {
+    width: 44px;
+    height: 42px;
+  }
+  .categories-workspace .cat-detail__head .cat-detail__actions > .btn--primary {
+    grid-column: 1 / -1;
+    order: 5;
+  }
+
+  /* Card de notícia: miniatura à esquerda, tudo o mais empilhado à direita */
+  .categories-workspace__news-list .list__item {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr);
+    column-gap: 12px;
+    row-gap: 8px;
+    align-items: start;
+    padding: 14px 16px;
+  }
+  .categories-workspace__news-list .list__item > .thumb {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    width: 72px;
+    height: 56px;
+  }
+  .categories-workspace__news-list .list__item > :not(.thumb) {
+    grid-column: 2;
+  }
+  .categories-workspace__news-list .list__item > .badge,
+  .categories-workspace__news-list .list__item > [class*="badge"] {
+    justify-self: start;
+  }
+  .categories-workspace__news-list .row-actions {
+    justify-self: start;
+    align-self: start;
+    margin-left: -6px;
+    gap: 4px;
+  }
+  .categories-workspace__detail .card__foot {
+    padding-inline: 16px;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+/* Smartphones pequenos */
+@media (max-width: 479px) {
+  .categories-workspace .cat-index__vol {
+    padding-left: 0; /* a barra ocupa a largura toda sob o nome */
+  }
+  .categories-workspace .cat-index__vol-txt {
+    min-width: 5em;
+  }
+  .categories-workspace__detail h2 {
+    font-size: 18px;
+  }
+  .categories-workspace__news-list .list__item {
+    grid-template-columns: 60px minmax(0, 1fr);
+    column-gap: 10px;
+    padding-inline: 14px;
+  }
+  .categories-workspace__news-list .list__item > .thumb {
+    width: 60px;
+    height: 48px;
+  }
+}
+
+/* Telas touch: ícones de ação com área de toque adequada */
+@media (pointer: coarse) {
+  .categories-workspace .cat-detail__head .cat-detail__actions .btn,
+  .categories-workspace .cat-detail__head .cat-detail__actions .icon-btn {
+    min-height: 42px;
+  }
+  .categories-workspace__news-list .row-actions .icon-btn--sm {
+    width: 42px;
+    height: 42px;
+  }
+  .categories-workspace .cat-index__row {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Telas muito estreitas: respiro lateral do conteúdo */
+@media (max-width: 380px) {
+  .content {
+    padding-inline: 12px;
+  }
+}

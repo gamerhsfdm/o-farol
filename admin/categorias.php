@@ -173,7 +173,7 @@ if ($pdo && $cat_atual) {
       if ($c_tmp['qtd'] > $max_cat_qtd) $max_cat_qtd = $c_tmp['qtd'];
     }
   ?>
-  <div class="split categories-workspace" style="grid-template-columns: minmax(0, 5fr) minmax(0, 7fr)">
+  <div class="split categories-workspace">
     <!-- Lista de categorias -->
     <div class="cat-index categories-workspace__index" aria-label="Lista de categorias">
       <?php foreach ($categorias_cards as $cat):
@@ -184,15 +184,15 @@ if ($pdo && $cat_atual) {
           <div class="cat-index__id">
             <span class="cat-index__swatch" style="background: <?= e($cat['cor']) ?>"></span>
             <div style="min-width:0">
-              <div class="cat-index__name truncate-1"><?= e($cat['nome']) ?></div>
-              <div class="cat-index__desc truncate-1"><?= e($cat['desc']) ?></div>
+              <div class="cat-index__name"><?= e($cat['nome']) ?></div>
+              <div class="cat-index__desc"><?= e($cat['desc']) ?></div>
             </div>
           </div>
           <div class="cat-index__vol">
             <span class="cat-index__vol-txt"><?= $cat['qtd'] ?> notícia<?= $cat['qtd'] === 1 ? '' : 's' ?></span>
             <span class="cat-index__vol-bar"><i style="width: <?= $vol_pct ?>%; background: <?= e($cat['cor']) ?>"></i></span>
           </div>
-          <div>
+          <div class="cat-index__status">
             <?= $cat['ativo'] ? ui_badge('Ativa', 'ok') : ui_badge('Oculta') ?>
           </div>
         </a>
@@ -201,18 +201,18 @@ if ($pdo && $cat_atual) {
 
     <!-- Painel da categoria selecionada -->
     <?php if ($cat_atual): ?>
-      <div class="card card--flush sticky-panel categories-workspace__detail">
-        <div class="card__head" style="align-items:flex-start;flex-wrap:wrap;gap:14px">
-          <div style="min-width:0;flex:1">
-            <div class="row" style="gap:8px;margin-bottom:4px">
+      <div class="card card--flush sticky-panel categories-workspace__detail" id="categoria-detalhe">
+        <div class="card__head cat-detail__head">
+          <div class="cat-detail__info">
+            <div class="row cat-detail__meta">
               <span class="cat-index__swatch" style="background: <?= e($cat_atual['cor']) ?>;margin-top:0"></span>
-              <span class="mono muted text-xs">/categoria/<?= e($cat_atual['slug']) ?></span>
+              <span class="mono muted text-xs cat-detail__slug">/categoria/<?= e($cat_atual['slug']) ?></span>
               <?= $cat_atual['ativo'] ? ui_badge('Ativa', 'ok') : ui_badge('Oculta') ?>
             </div>
             <h2 style="font-size:19px;font-weight:700;letter-spacing:-0.02em"><?= e($cat_atual['nome']) ?></h2>
             <p class="muted text-sm" style="margin-top:4px"><?= e($cat_atual['desc']) ?></p>
           </div>
-          <div class="row row--wrap" style="gap:6px">
+          <div class="cat-detail__actions">
             <button type="button" class="btn btn--sm" data-modal-open="modal-editar-categoria">
               <?= ui_icon('sliders', 'ic--sm') ?> Editar categoria
             </button>
@@ -349,6 +349,18 @@ if ($pdo && $cat_atual) {
   </form>
 </div>
 <?php endif; ?>
+
+<script>
+(function () {
+  /* Em telas de coluna única, ao escolher uma categoria leva direto aos detalhes. */
+  var d = document.getElementById('categoria-detalhe');
+  if (!d || !/[?&]cat_id=/.test(location.search)) { return; }
+  if (window.matchMedia('(max-width: 900px)').matches) {
+    var reduz = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    requestAnimationFrame(function () { d.scrollIntoView({ block: 'start', behavior: reduz ? 'auto' : 'smooth' }); });
+  }
+})();
+</script>
 
 <?= ui_form_acao_post() ?>
 <?php require_once __DIR__ . '/footer.php'; ?>

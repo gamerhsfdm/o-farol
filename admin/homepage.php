@@ -127,15 +127,15 @@ foreach (array_keys($modulos_definicao) as $kk) {
       </div>
     </div>
     <input type="hidden" name="home_ordem" id="home-ordem" value="<?= e(implode(',', $ordem_atual)) ?>">
-    <ol id="lista-blocos" style="list-style:none;margin:0;padding:0">
+    <ol id="lista-blocos" class="block-order">
       <?php foreach ($ordem_atual as $i => $chave_bloco): [$rot_b, $desc_b] = $blocos_def[$chave_bloco]; ?>
-        <li class="module-row" draggable="true" data-bloco="<?= e($chave_bloco) ?>" style="cursor:grab;background:var(--surface)">
+        <li class="module-row module-row--sortable" draggable="true" data-bloco="<?= e($chave_bloco) ?>">
           <div class="module-row__icon" aria-hidden="true"><?= ui_icon('grip') ?></div>
           <div class="grow">
             <div class="strong"><span class="js-pos"><?= $i + 1 ?></span>. <?= e($rot_b) ?></div>
-            <div class="cell__meta truncate-1"><?= e($desc_b) ?></div>
+            <div class="cell__meta"><?= e($desc_b) ?></div>
           </div>
-          <span class="row" style="gap:4px">
+          <span class="module-row__move">
             <button type="button" class="icon-btn icon-btn--sm" data-mover="-1" aria-label="Mover <?= e($rot_b) ?> para cima">↑</button>
             <button type="button" class="icon-btn icon-btn--sm" data-mover="1" aria-label="Mover <?= e($rot_b) ?> para baixo">↓</button>
           </span>
@@ -145,21 +145,22 @@ foreach (array_keys($modulos_definicao) as $kk) {
     <div class="card__foot"><span>A nova ordem só vale depois de clicar em “Publicar alterações”.</span></div>
   </div>
 
-  <div class="split" style="grid-template-columns: minmax(0, 5fr) minmax(0, 7fr)">
-    <div class="card card--flush">
+  <div class="split home-split">
+    <div class="card card--flush home-structure">
       <div class="card__head">
         <div>
           <div class="card__title">Estrutura da página</div>
           <div class="card__sub"><?= $ativos ?> de <?= count($modulos_definicao) ?> módulos ativos</div>
         </div>
       </div>
+      <div class="home-modules">
       <?php foreach ($modulos_definicao as $chave => $mod): ?>
         <?php $ativo = !empty($settings[$chave]); ?>
         <div class="module-row">
           <div class="module-row__icon"><?= ui_icon($icones_mod[$chave] ?? 'layout') ?></div>
           <div class="grow">
             <div class="strong"><?= e($mod['nome']) ?> <?php if (!empty($mod['destaque'])): ?><?= ui_badge('Destaque', 'accent') ?><?php endif; ?></div>
-            <div class="cell__meta truncate-1"><?= e($mod['desc']) ?></div>
+            <div class="cell__meta"><?= e($mod['desc']) ?></div>
           </div>
           <label class="switch" title="<?= e($mod['nome']) ?>">
             <input type="checkbox" name="<?= e($chave) ?>" value="1" <?= $ativo ? 'checked' : '' ?> aria-label="Exibir <?= e($mod['nome']) ?>">
@@ -167,10 +168,11 @@ foreach (array_keys($modulos_definicao) as $kk) {
           </label>
         </div>
       <?php endforeach; ?>
+      </div>
       <div class="card__foot"><span>As alterações só valem depois de clicar em “Publicar alterações”.</span></div>
     </div>
 
-    <div class="card sticky-panel">
+    <div class="card sticky-panel home-preview">
       <div class="card__head">
         <div>
           <div class="card__title">Pré-visualização</div>
