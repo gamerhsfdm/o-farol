@@ -149,7 +149,7 @@ if (!empty($tema_edicao))  $contexto_jornal .= "\nTema da edição: {$tema_edica
  * Chama a API Gemini com fallback automático entre modelos em caso de alta demanda (503/429) ou indisponibilidade (404).
  */
 function chamarGeminiAPI(string $api_key, string $prompt_text, array $gen_config, int $timeout = 35): array {
-    $modelos = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'];
+    $modelos = ['gemini-3.5-flash-lite'];
     if (!isset($gen_config['responseMimeType'])) {
         $gen_config['responseMimeType'] = 'application/json';
     }

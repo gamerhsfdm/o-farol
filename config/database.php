@@ -5,6 +5,7 @@
  */
 
 declare(strict_types=1);
+date_default_timezone_set('America/Sao_Paulo');
 
 // Evita acesso direto indesejado
 if (!defined('FAROL_APP')) {
@@ -74,6 +75,7 @@ function getDBConnection(): ?PDO {
 
     try {
         $pdo = new PDO($dsn, DB_USER, DB_PASS, $options);
+        $pdo->exec("SET time_zone = '-03:00'");
         return $pdo;
     } catch (PDOException $e) {
         error_log("Erro de Conexão PDO [O Farol]: " . $e->getMessage());
