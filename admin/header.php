@@ -159,6 +159,10 @@ $crumb = isset($admin_breadcrumb) ? (string)$admin_breadcrumb : (string)($admin_
   <script>document.documentElement.classList.add('js');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="<?= BASE_URL ?>/assets/favicon/admin-favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="32x32" href="<?= BASE_URL ?>/assets/favicon/admin-favicon-32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="<?= BASE_URL ?>/assets/favicon/admin-favicon-16.png">
+  <link rel="apple-touch-icon" href="<?= BASE_URL ?>/assets/favicon/admin-apple-touch-icon.png">
   <meta name="robots" content="noindex, nofollow">
   <title><?= isset($admin_title) ? e((string)$admin_title) . ' | ' : '' ?>O FAROL — Painel Administrativo</title>
 

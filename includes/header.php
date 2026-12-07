@@ -32,6 +32,10 @@ $js_version = (int)@filemtime(__DIR__ . '/../assets/js/portal.js');
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="<?= BASE_URL ?>/assets/favicon/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="32x32" href="<?= BASE_URL ?>/assets/favicon/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="<?= BASE_URL ?>/assets/favicon/favicon-16.png">
+  <link rel="apple-touch-icon" href="<?= BASE_URL ?>/assets/favicon/apple-touch-icon.png">
   <title><?= isset($page_title) ? e($page_title) . ' — ' : '' ?><?= e($settings['site_nome']) ?> | <?= e($settings['site_subtitulo']) ?></title>
   <meta name="description" content="<?= isset($page_desc) ? e($page_desc) : e($settings['site_descricao']) ?>">
   <?php if (!empty($page_keywords)): ?>

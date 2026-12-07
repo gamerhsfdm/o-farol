@@ -18,6 +18,10 @@ $site_subtitulo = $settings['site_subtitulo'] ?? 'Jornal Escolar Sesc-Senac';
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="<?= BASE_URL ?>/assets/favicon/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="32x32" href="<?= BASE_URL ?>/assets/favicon/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="<?= BASE_URL ?>/assets/favicon/favicon-16.png">
+  <link rel="apple-touch-icon" href="<?= BASE_URL ?>/assets/favicon/apple-touch-icon.png">
   <title>404 — Página Não Encontrada | <?= e($site_nome) ?></title>
   <meta name="description" content="Parece que esta notícia se perdeu no horizonte. Nosso farol continua aceso para guiar você de volta.">
   <meta name="theme-color" content="#03161c">
