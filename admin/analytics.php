@@ -175,7 +175,7 @@ $barras = static function (array $linhas, ?callable $rotulo = null): string {
 
 <div class="split split--even" style="margin-bottom:20px">
   <div class="card">
-    <div class="card__head"><div class="card__title">Leituras por categoria</div></div>
+    <div class="card__head"><div class="card__title">Leituras por editoria</div></div>
     <div class="card__body"><?= $barras($por_categoria) ?></div>
   </div>
   <div class="card">
@@ -184,24 +184,26 @@ $barras = static function (array $linhas, ?callable $rotulo = null): string {
   </div>
 </div>
 
+<?php if ($termos || $sem_resultado): ?>
 <div class="split split--even" style="margin-bottom:20px">
+  <?php if ($termos): ?>
   <div class="card card--flush">
-    <div class="card__head"><div><div class="card__title">Termos mais buscados</div><div class="card__sub">Ideias de pauta vindas dos leitores</div></div></div>
-    <?php if (!$termos): ?><div class="card__body muted text-sm">Nenhuma busca registrada no período.</div><?php else: ?>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Termo</th><th class="t-right">Buscas</th><th class="t-right">Resultados</th></tr></thead><tbody>
-        <?php foreach ($termos as $t): ?><tr><td><?= e($t['termo']) ?></td><td class="t-right"><?= (int)$t['buscas'] ?></td><td class="t-right muted"><?= (int)$t['resultados'] ?></td></tr><?php endforeach; ?>
-      </tbody></table></div>
-    <?php endif; ?>
+    <div class="card__head"><div><div class="card__title">Termos mais buscados</div><div class="card__sub">O que os leitores procuram</div></div></div>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Termo</th><th class="t-right">Buscas</th></tr></thead><tbody>
+      <?php foreach ($termos as $t): ?><tr><td><?= e($t['termo']) ?></td><td class="t-right"><?= (int)$t['buscas'] ?></td></tr><?php endforeach; ?>
+    </tbody></table></div>
   </div>
+  <?php endif; ?>
+  <?php if ($sem_resultado): ?>
   <div class="card card--flush">
-    <div class="card__head"><div><div class="card__title">Buscas sem resultado</div><div class="card__sub">O que o leitor procura e o jornal ainda não publicou</div></div></div>
-    <?php if (!$sem_resultado): ?><div class="card__body muted text-sm">Nenhuma busca sem resultado no período. 🎉</div><?php else: ?>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Termo</th><th class="t-right">Buscas</th></tr></thead><tbody>
-        <?php foreach ($sem_resultado as $t): ?><tr><td><?= e($t['termo']) ?></td><td class="t-right"><?= (int)$t['buscas'] ?></td></tr><?php endforeach; ?>
-      </tbody></table></div>
-    <?php endif; ?>
+    <div class="card__head"><div><div class="card__title">Buscas sem resultado</div><div class="card__sub">Sugestões de pauta</div></div></div>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Termo</th><th class="t-right">Buscas</th></tr></thead><tbody>
+      <?php foreach ($sem_resultado as $t): ?><tr><td><?= e($t['termo']) ?></td><td class="t-right"><?= (int)$t['buscas'] ?></td></tr><?php endforeach; ?>
+    </tbody></table></div>
   </div>
+  <?php endif; ?>
 </div>
+<?php endif; ?>
 
 <p class="muted text-sm">Total acumulado de leituras (inclui a contagem anterior, que somava cada recarregamento): <strong><?= number_format($acumulado, 0, ',', '.') ?></strong>.
 <?php if ($dados_desde): ?> Estatísticas únicas disponíveis desde <?= e(ui_date($dados_desde . ' 00:00:00', false)) ?>.<?php endif; ?></p>

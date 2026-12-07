@@ -57,10 +57,10 @@ if ($ap && $pdo && !$ap['csrf_ok']) {
 $comentarios_lista = [];
 if ($pdo) {
     try {
-        $stmt = $pdo->query("SELECT c.*, n.titulo as noticia_titulo, n.slug as noticia_slug 
+        $stmt = $pdo->query("SELECT c.*, COALESCE(n.titulo, '(Matéria removida)') as noticia_titulo, COALESCE(n.slug, '') as noticia_slug 
                              FROM comentarios c 
-                             JOIN noticias n ON c.noticia_id = n.id 
-                             ORDER BY c.id DESC");
+                             LEFT JOIN noticias n ON c.noticia_id = n.id 
+                             ORDER BY (c.status = 'pendente') DESC, c.id DESC");
         $comentarios_lista = $stmt->fetchAll();
     } catch (Exception $e) {
         $erro_carga = farol_erro_seguro($e, 'Falha ao consultar o banco de dados.');

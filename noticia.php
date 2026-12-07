@@ -372,6 +372,11 @@ require_once __DIR__ . '/includes/header.php';
   var btn  = document.getElementById('btn-enviar-comentario');
   if (form && btn) {
     form.addEventListener('submit', function () {
+      var h = document.createElement('input');
+      h.type = 'hidden';
+      h.name = 'enviar_comentario';
+      h.value = '1';
+      form.appendChild(h);
       btn.disabled = true;
       btn.textContent = 'Enviando...';
     });
