@@ -125,7 +125,11 @@ $rotulos_tipo = [
     'enquete_completa'  => 'Enquete completa',
     'checagem_fontes'   => 'Checagem de fontes e afirmações',
     'acessibilidade_midia' => 'Descrição acessível de mídia',
-    'roteiro_entrevista' => 'Roteiro de entrevista',
+    'roteiro_entrevista'   => 'Roteiro de entrevista',
+    'lide'                 => 'Lide jornalístico (primeiro parágrafo)',
+    'legenda_foto'         => 'Legenda jornalística de foto',
+    'revisao_editorial'    => 'Revisão editorial construtiva',
+    'seo_completo'         => 'Pacote SEO (Meta description + Palavras-chave)',
 ];
 
 $rotulos_estilo = [
@@ -135,6 +139,11 @@ $rotulos_estilo = [
     'formal'         => 'Formal e institucional',
     'popular'        => 'Popular e acessível',
     'investigativo'  => 'Investigativo',
+    'didatico'       => 'Didático e educativo',
+    'entrevista'     => 'Entrevista / Perfil',
+    'opiniao'        => 'Artigo de opinião / Editorial',
+    'cronica'        => 'Crônica escolar',
+    'redes_sociais'  => 'Direto para redes sociais / WhatsApp',
 ];
 
 $rotulo_tipo   = $rotulos_tipo[$tipo_conteudo]   ?? $tipo_conteudo;
@@ -204,20 +213,36 @@ function chamarGeminiAPI(string $api_key, string $prompt_text, array $gen_config
         }
 
         $resp = json_decode($resp_raw, true);
+        if (!is_array($resp)) {
+            $ultimo_http = 502;
+            $ultimo_erro = 'Resposta inesperada do serviço de IA. Tente novamente.';
+            continue;
+        }
 
         // Em caso de alta demanda (503/429) ou modelo indisponível (404), tenta o próximo modelo
-        if (in_array($http_code, [404, 429, 500, 503], true)) {
+        if (in_array($http_code, [404, 429, 500, 502, 503, 504], true)) {
             $ultimo_http = $http_code;
-            $msg = $resp['error']['message'] ?? 'Serviço temporariamente indisponível.';
-            $ultimo_erro = in_array($http_code, [429, 503], true)
-                ? 'Os servidores de IA estão com alta demanda no momento. Aguarde alguns segundos e tente novamente.'
-                : "Erro na API de IA (código {$http_code}): {$msg}";
+            $rawMsg = (string)($resp['error']['message'] ?? '');
+            if ($rawMsg !== '') {
+                error_log("[O Farol IA] HTTP {$http_code} ({$modelo}): {$rawMsg}");
+            }
+            $ultimo_erro = match ($http_code) {
+                404       => 'O modelo de IA configurado está indisponível no momento.',
+                429, 503  => 'Os servidores de IA estão com alta demanda no momento. Aguarde alguns segundos e tente novamente.',
+                default   => 'Instabilidade temporária no serviço de IA. Tente novamente em instantes.',
+            };
             continue;
         }
 
         if ($http_code !== 200) {
-            $msg = $resp['error']['message'] ?? 'Erro desconhecido na API de IA.';
-            return ['ok' => false, 'http' => 502, 'erro' => "Erro na API de IA (código {$http_code}): {$msg}"];
+            $rawMsg = (string)($resp['error']['message'] ?? 'Erro desconhecido');
+            error_log("[O Farol IA] HTTP {$http_code} ({$modelo}): {$rawMsg}");
+            $msgAmigavel = match ($http_code) {
+                400       => 'Não foi possível processar o texto enviado. Tente reduzir ou ajustar o conteúdo.',
+                401, 403  => 'Chave de acesso à IA inválida ou sem permissão. Verifique a configuração.',
+                default   => 'Não foi possível concluir a solicitação de IA no momento.',
+            };
+            return ['ok' => false, 'http' => 502, 'erro' => $msgAmigavel];
         }
 
         $parts = $resp['candidates'][0]['content']['parts'] ?? [];
@@ -623,13 +648,12 @@ INSTRUÇÕES ESPECÍFICAS PARA ESTE TIPO DE CONTEÚDO:
 {$instrucoes_tipo}
 
 REGRAS EDITORIAIS OBRIGATÓRIAS:
-- Escreva exclusivamente em português brasileiro correto e fluente.
-- NÃO invente fatos, números, datas, declarações ou informações que não estejam no contexto fornecido.
-- NÃO use títulos sensacionalistas, enganosos ou que distorçam o sentido.
-- Priorize clareza, objetividade e impacto informativo.
-- Diferencie opinião de informação factual.
-- Evite repetições e expressões desnecessárias.
-- Se o contexto fornecido for insuficiente para evitar a invenção de fatos, indique isso na explicação.
+- Escreva em português brasileiro culto, fluido e contemporâneo, adequado ao jornalismo escolar de referência.
+- Use voz ativa, verbos precisos e estrutura clara (pirâmide invertida quando aplicável).
+- NÃO invente fatos, números, datas, nomes, cargos ou declarações que não estejam no contexto fornecido.
+- NÃO use clichês vazios ("nos dias de hoje", "vale ressaltar", "é importante destacar") nem títulos sensacionalistas.
+- Diferencie claramente informação factual de opinião ou análise.
+- Se o contexto fornecido for insuficiente para evitar suposições, sinalize isso objetivamente na explicação.
 
 FORMATO DE RESPOSTA (JSON puro, sem markdown, sem ```json):
 {
